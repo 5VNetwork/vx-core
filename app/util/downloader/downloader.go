@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/5vnetwork/vx-core/app/util"
 	"github.com/5vnetwork/vx-core/common/net"
@@ -51,7 +52,9 @@ func DownloadToMemoryResty(ctx context.Context,
 
 	for _, h := range handlers {
 		client := resty.New()
-		client.SetTransport(util.HandlerToHttpClient(h).Transport)
+		transport := util.HandlerToHttpClient(h).Transport.(*http.Transport)
+		transport.TLSHandshakeTimeout = 15 * time.Second
+		client.SetTransport(transport)
 
 		req := client.R().SetContext(ctx).EnableTrace()
 
