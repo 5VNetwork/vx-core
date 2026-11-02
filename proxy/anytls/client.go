@@ -39,6 +39,7 @@ type ClientConfig struct {
 	IdleSessionCheckInterval time.Duration
 	IdleSessionTimeout       time.Duration
 	MinIdleSession           int
+	DisableReuse             bool
 	Dialer                   i.Dialer
 }
 
@@ -59,7 +60,8 @@ func NewClient(config *ClientConfig) *Client {
 	padding.UpdatePaddingScheme(padding.DefaultPaddingScheme, &c.padding)
 	c.sessionClient = session.NewClient(context.Background(), logrus.StandardLogger(),
 		c.createOutboundConnection, &c.padding,
-		config.IdleSessionCheckInterval, config.IdleSessionTimeout, config.MinIdleSession)
+		config.IdleSessionCheckInterval, config.IdleSessionTimeout, config.MinIdleSession,
+		config.DisableReuse)
 	return c
 }
 
@@ -78,10 +80,19 @@ func (c *Client) HandleFlow(ctx context.Context, dst net.Destination, rw buf.Rea
 		}
 	}
 
-	err = address_parser.SocksAddressSerializer.WriteAddressPort(conn, dst.Address, dst.Port)
+	b := buf.New()
+	err = address_parser.SocksAddressSerializer.WriteAddressPort(b, dst.Address, dst.Port)
 	if err != nil {
+		b.Release()
 		return err
 	}
+
+	_, err = conn.Write(b.Bytes())
+	if err != nil {
+		b.Release()
+		return err
+	}
+	b.Release()
 
 	return helper.Relay(ctx, rw, rw, buf.NewReader(conn), buf.NewWriter(conn))
 }
