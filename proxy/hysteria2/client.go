@@ -278,12 +278,12 @@ func (d *HysClient) addNewClientConcurrent() (*wrappedClient, error) {
 func (d *HysClient) addNewClient() (*wrappedClient, error) {
 	// restrict the num of clients on ios for memory
 	if runtime.GOOS == "ios" {
-		d.Lock()
-		numOfClient := len(d.clients)
-		d.Unlock()
-		if numOfClient > 1 {
-			return d.addNewClientConcurrent()
-		}
+		// d.Lock()
+		// numOfClient := len(d.clients)
+		// d.Unlock()
+		// if numOfClient > 1 {
+		return d.addNewClientConcurrent()
+		// }
 	}
 
 	return d.addNewClientCommon()

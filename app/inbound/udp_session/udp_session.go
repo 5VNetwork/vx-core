@@ -125,6 +125,7 @@ func (u *udpSessionFullCone) Dispatch(p *udp.Packet) error {
 	case u.requestChan <- p:
 		return nil
 	default:
+		log.Warn().Msg("request channel is full")
 		return errors.New("request channel is full")
 	}
 }
