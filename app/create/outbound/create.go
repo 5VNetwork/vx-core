@@ -148,13 +148,21 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 	}
 
 	if conf, ok := m.(*configs.WireguardClientConfig); ok {
+		dnsForRequest := config.IPResolverForRequestAddress
+		if dnsForRequest == nil {
+			dnsForRequest = &dns.GoDnsResolver{}
+		}
+		dnsForEndpoint := config.IPResolver
+		if dnsForEndpoint == nil {
+			dnsForEndpoint = &dns.GoDnsResolver{}
+		}
 		handler, err := wireguard.New(wireguard.HandlerSettings{
 			Name:                 config.Tag,
 			Conf:                 conf,
 			Dialer:               dialer,
 			Strategy:             domain.DomainStrategy(config.DomainStrategy),
-			DnsForRequestAddress: config.IPResolverForRequestAddress,
-			DnsForEndpoint:       config.IPResolver,
+			DnsForRequestAddress: dnsForRequest,
+			DnsForEndpoint:       dnsForEndpoint,
 		})
 		if err != nil {
 			return nil, err
@@ -277,10 +285,16 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 		maxStreamReceiveWindow := uint64(m.GetQuic().GetMaxStreamReceiveWindow() * 1024 * 1024)
 		if maxStreamReceiveWindow == 0 {
 			maxStreamReceiveWindow = m.GetQuic().GetMaxStreamReceiveWindowBytes()
+			if maxStreamReceiveWindow == 0 && runtime.GOOS == "ios" {
+				maxStreamReceiveWindow = 2000 * 1024
+			}
 		}
 		maxConnectionReceiveWindow := uint64(m.GetQuic().GetMaxConnectionReceiveWindow() * 1024 * 1024)
 		if maxConnectionReceiveWindow == 0 {
 			maxConnectionReceiveWindow = m.GetQuic().GetMaxConnectionReceiveWindowBytes()
+			if maxConnectionReceiveWindow == 0 && runtime.GOOS == "ios" {
+				maxConnectionReceiveWindow = 5000 * 1024
+			}
 		}
 		keepAlive := m.GetQuic().GetKeepAlivePeriod()
 		if keepAlive == 0 {
@@ -289,6 +303,12 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 		maxIdleTimeout := m.GetQuic().GetMaxIdleTimeout()
 		if maxIdleTimeout == 0 {
 			maxIdleTimeout = 30
+		}
+		disableChromeParrot := false
+		if quic := m.GetQuic(); quic != nil && quic.DisableChromeParrot != nil {
+			disableChromeParrot = *quic.DisableChromeParrot
+		} else if runtime.GOOS == "ios" {
+			disableChromeParrot = true
 		}
 		var maxTx, maxRx uint64
 		if m.Bandwidth.GetMaxTxMbps() > 0 {
@@ -323,6 +343,7 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 				},
 				QUICConfig: client.QUICConfig{
 					DisablePathMTUDiscovery:        m.Quic.GetDisablePathMtuDiscovery(),
+					DisableChromeParrot:            disableChromeParrot,
 					InitialStreamReceiveWindow:     initialStreamReceiveWindow,
 					InitialConnectionReceiveWindow: initialConnectionReceiveWindow,
 					MaxIdleTimeout:                 time.Duration(maxIdleTimeout) * time.Second,

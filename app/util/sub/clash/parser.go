@@ -437,8 +437,8 @@ func parseAnytls(mapping map[string]any, name string) (*configs.OutboundHandlerC
 func parseHysteria(mapping map[string]any, name string) (*configs.OutboundHandlerConfig, error) {
 	server, _ := mapping["server"].(string)
 	var ports []*net.PortRange
-	if portVal, ok := mapping["port"].(string); ok {
-		ports = append(ports, &net.PortRange{From: getPort(portVal), To: getPort(portVal)})
+	if portNum := getPort(mapping["port"]); portNum != 0 {
+		ports = append(ports, &net.PortRange{From: portNum, To: portNum})
 	} else if portVal, ok := mapping["ports"].(string); ok {
 		ports = sub.TryParsePorts(portVal)
 	}
@@ -448,11 +448,15 @@ func parseHysteria(mapping map[string]any, name string) (*configs.OutboundHandle
 	if auth, ok := mapping["password"].(string); ok {
 		hysteriaConfig.Auth = auth
 	}
-	if mapping["obfs"] == "salamander" {
+	if obfs, _ := mapping["obfs"].(string); obfs == "salamander" {
+		password, ok := mapping["obfs-password"].(string)
+		if !ok || password == "" {
+			return nil, fmt.Errorf("hysteria salamander obfs requires obfs-password")
+		}
 		hysteriaConfig.Obfs = &configs.ObfsConfig{
 			Obfs: &configs.ObfsConfig_Salamander{
 				Salamander: &configs.SalamanderConfig{
-					Password: mapping["obfs-password"].(string),
+					Password: password,
 				},
 			},
 		}

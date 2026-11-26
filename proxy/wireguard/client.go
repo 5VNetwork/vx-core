@@ -195,6 +195,9 @@ func (h *Handler) HandleFlow(ctx context.Context, destination net.Destination, r
 	// resolve dns
 	addr := destination.Address
 	if addr.Family().IsDomain() {
+		if h.DnsForRequestAddress == nil {
+			return errors.New("dns resolver for request address is nil")
+		}
 		var ips []net.IP
 		if h.hasIPv4 && h.hasIPv6 {
 			ips, _ = h.DnsForRequestAddress.LookupIP(ctx, addr.Domain())

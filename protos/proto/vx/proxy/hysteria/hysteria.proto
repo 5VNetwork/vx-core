@@ -26,6 +26,9 @@ message QuicConfig {
   bool disable_path_mtu_discovery = 11;
   // server only
   uint32 max_incoming_streams = 12;
+  // Chrome QUIC fingerprint parroting is on by default; unset means
+  // library default, except iOS which defaults to disabled.
+  optional bool disable_chrome_parrot = 17;
 }
 
 message BandwidthConfig {

@@ -3,7 +3,7 @@ module github.com/5vnetwork/vx-core
 go 1.26.0
 
 require (
-	buf.build/gen/go/vvvvv/vx/protocolbuffers/go v1.36.12-20261022091812-c094029efd54.2
+	buf.build/gen/go/vvvvv/vx/protocolbuffers/go v1.36.12-20261126062553-cac7fe977e41.2
 	github.com/anytls/sing-anytls v0.0.13
 	github.com/apernet/hysteria/core/v2 v2.0.0-00010101000000-000000000000
 	github.com/apernet/hysteria/extras/v2 v2.6.5

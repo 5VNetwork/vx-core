@@ -331,11 +331,12 @@ func (a *Api) UpdateSubscription(ctx context.Context, req *UpdateSubscriptionReq
 	// }
 	for _, h := range req.Handlers {
 		handler, err := outbound.NewHandler(&outbound.HandlerConfig{
-			HandlerConfig: h,
-			DialerFactory: a.getDialerFactory(),
-			Policy:        policy.New(),
-			IPResolver:    a.getIPResolver(),
-			EchResolver:   a.echResolver,
+			HandlerConfig:               h,
+			DialerFactory:               a.getDialerFactory(),
+			Policy:                      policy.New(),
+			IPResolver:                  a.getIPResolver(),
+			IPResolverForRequestAddress: a.getIPResolver(),
+			EchResolver:                 a.echResolver,
 		})
 		if err != nil {
 			log.Error().Err(err).Msg("failed to create outbound handler")
@@ -381,11 +382,12 @@ func (a *Api) FetchSubscriptionContent(ctx context.Context, req *FetchSubscripti
 	handlers := make([]i.Outbound, 0, len(req.Handlers))
 	for _, h := range req.Handlers {
 		handler, err := outbound.NewHandler(&outbound.HandlerConfig{
-			HandlerConfig: h,
-			DialerFactory: a.getDialerFactory(),
-			Policy:        policy.New(),
-			IPResolver:    a.getIPResolver(),
-			EchResolver:   a.echResolver,
+			HandlerConfig:               h,
+			DialerFactory:               a.getDialerFactory(),
+			Policy:                      policy.New(),
+			IPResolver:                  a.getIPResolver(),
+			IPResolverForRequestAddress: a.getIPResolver(),
+			EchResolver:                 a.echResolver,
 		})
 		if err != nil {
 			log.Error().Err(err).Msg("failed to create outbound handler")

@@ -9,6 +9,13 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const (
+	// Samples shorter than this are dominated by scheduling/buffering bursts and are unreliable.
+	minSampleElapsed = 10 * time.Millisecond
+	// Above ~1 GB/s is almost certainly a bad sample even on fast links.
+	maxReliableRate = 1024 * 1024 * 1024
+)
+
 type linkStatsAdder interface {
 	AddThroughput(uint64)
 	AddPing(uint64)
@@ -56,11 +63,14 @@ func (w *LinkStats) DownTraffic(n uint64) {
 			w.prevWriteTime = time.Now()
 			w.writeCounter.Add(n)
 			if w.writeCounter.Load() >= w.size {
-				elapsed := time.Since(w.initialWriteTime).Seconds()
-				rate := float64(w.writeCounter.Swap(0)) / elapsed
-				if rate > 1024*1024*100 {
-					log.Ctx(w.ctx).Warn().Float64("elapsed", elapsed).Uint64("rate", uint64(rate)).Msg("throughput is too high")
-					w.hasDoneCalculatingRate = true
+				elapsed := time.Since(w.initialWriteTime)
+				if elapsed < minSampleElapsed {
+					// Keep accumulating until the window is long enough for a stable rate.
+					return
+				}
+				rate := float64(w.writeCounter.Swap(0)) / elapsed.Seconds()
+				if rate > maxReliableRate {
+					log.Ctx(w.ctx).Debug().Float64("elapsed", elapsed.Seconds()).Uint64("rate", uint64(rate)).Msg("throughput sample discarded")
 				} else {
 					log.Ctx(w.ctx).Debug().Float64("rate(MBps)", rate/1000/1000).Msg("throughput")
 					w.ohStats.AddThroughput(uint64(rate))

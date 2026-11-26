@@ -50,10 +50,11 @@ func NewOutboundManager(lc fx.Lifecycle, params OutboundManagerParams) (Outbound
 
 	for _, handlerConfig := range params.Configs {
 		h, err := outboundcreate.NewOutHandler(&outboundcreate.Config{
-			OutboundHandlerConfig: handlerConfig,
-			DialerFactory:         params.DialerFactory,
-			Policy:                params.Policy,
-			IPResolver:            params.IpResolver,
+			OutboundHandlerConfig:       handlerConfig,
+			DialerFactory:               params.DialerFactory,
+			Policy:                      params.Policy,
+			IPResolver:                  params.IpResolver,
+			IPResolverForRequestAddress: params.IpResolver,
 		})
 		if err != nil {
 			return OutboundManagerResult{}, fmt.Errorf("failed to create outbound proxy handler: %w", err)

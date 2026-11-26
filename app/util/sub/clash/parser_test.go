@@ -670,6 +670,40 @@ func TestParseHysteria2ProxyTypeAlias(t *testing.T) {
 	if hysteriaConfig.Auth != "password123" {
 		t.Errorf("Expected auth 'password123', got %s", hysteriaConfig.Auth)
 	}
+	if len(config.Ports) != 1 || config.Ports[0].From != 443 || config.Ports[0].To != 443 {
+		t.Fatalf("Expected port 443, got %+v", config.Ports)
+	}
+}
+
+func TestParseHysteriaMissingObfsPassword(t *testing.T) {
+	for _, obfsPassword := range []any{nil, "", 1} {
+		_, err := clash.ParseProxy(map[string]any{
+			"name":          "hy",
+			"type":          "hysteria2",
+			"server":        "example.com",
+			"port":          443,
+			"password":      "pw",
+			"obfs":          "salamander",
+			"obfs-password": obfsPassword,
+		})
+		if err == nil {
+			t.Fatalf("obfs-password=%#v: expected error, got nil", obfsPassword)
+		}
+	}
+
+	config, err := clash.ParseProxy(map[string]any{
+		"name":     "hy",
+		"type":     "hysteria2",
+		"server":   "example.com",
+		"port":     443,
+		"password": "pw",
+	})
+	if err != nil {
+		t.Fatalf("hysteria without obfs should parse: %v", err)
+	}
+	if len(config.Ports) != 1 || config.Ports[0].From != 443 {
+		t.Fatalf("Expected port 443, got %+v", config.Ports)
+	}
 }
 
 // TestGetPort tests port parsing from various types
