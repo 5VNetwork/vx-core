@@ -14,6 +14,7 @@ import (
 	"github.com/5vnetwork/vx-core/common/net"
 	"github.com/5vnetwork/vx-core/common/net/udp"
 	"github.com/5vnetwork/vx-core/common/pipe"
+	"github.com/rs/zerolog/log"
 )
 
 type UdpSession interface {
