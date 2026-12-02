@@ -60,9 +60,37 @@ type NativeTun struct {
 	forcedMTU int
 	mtu       int32
 	// outSizes  []int
-	ip4        netip.Addr
-	ip6        netip.Addr
-	dnsServers []netip.Addr
+	ip4         netip.Addr
+	ip6         netip.Addr
+	dnsServers  []netip.Addr
+	metricGuard *nic.DefaultRouteMetricGuard
+}
+
+func hasDefaultPrefix(routes []netip.Prefix) bool {
+	for _, r := range routes {
+		if r.Bits() == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (tun *NativeTun) syncMetricGuard(tunIdx int, route4, route6 []netip.Prefix, enable6 bool) {
+	v4 := hasDefaultPrefix(route4)
+	v6 := enable6 && hasDefaultPrefix(route6)
+	if !v4 && !v6 {
+		if tun.metricGuard != nil {
+			_ = tun.metricGuard.Close()
+			tun.metricGuard = nil
+		}
+		return
+	}
+	if tun.metricGuard == nil {
+		tun.metricGuard = nic.NewDefaultRouteMetricGuard(tunIdx)
+	}
+	if err := tun.metricGuard.SetEnabled(v4, v6); err != nil {
+		log.Warn().Err(err).Msg("failed to enable default route metric guard")
+	}
 }
 
 func NewTun(config *TunOption) (TunDeviceWithInfo, error) {
@@ -118,6 +146,10 @@ func NewTun(config *TunOption) (TunDeviceWithInfo, error) {
 		return nil, fmt.Errorf("failed to get TUN interface: %v", err)
 	}
 	tunIdx := int(tunIf.InterfaceIndex)
+	enable6Routes := config.Ip6.IsValid() && len(config.Route6) > 0
+	// Raise physical default metric before installing TUN defaults so both
+	// never sit at effective 0 at the same time.
+	tun.syncMetricGuard(tunIdx, config.Route4, config.Route6, enable6Routes)
 	if config.Ip4.IsValid() {
 		err = tunLuid.AddIPAddress(config.Ip4)
 		if err != nil {
@@ -131,9 +163,6 @@ func NewTun(config *TunOption) (TunDeviceWithInfo, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to set ipv4 DNS for interface: %v", err)
 			}
-		}
-		if err = nic.EnsureDefaultRouteMetricAboveZero(windows.AF_INET, tunIdx); err != nil {
-			log.Warn().Err(err).Msg("failed to raise default IPv4 NIC route metric")
 		}
 		for _, route := range config.Route4 {
 			err = tunLuid.AddRoute(route, netip.IPv4Unspecified(), 0)
@@ -183,9 +212,6 @@ func NewTun(config *TunOption) (TunDeviceWithInfo, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to set ipv6 DNS for interface: %v", err)
 			}
-		}
-		if err = nic.EnsureDefaultRouteMetricAboveZero(windows.AF_INET6, tunIdx); err != nil {
-			log.Warn().Err(err).Msg("failed to raise default IPv6 NIC route metric")
 		}
 		for _, route := range config.Route6 {
 			err = tunLuid.AddRoute(route, netip.IPv6Unspecified(), 0)
@@ -315,6 +341,10 @@ func (tun *NativeTun) Close() error {
 	var err error
 	tun.closeOnce.Do(func() {
 		tun.close.Store(true)
+		if tun.metricGuard != nil {
+			err = errors.Join(err, tun.metricGuard.Close())
+			tun.metricGuard = nil
+		}
 		windows.SetEvent(tun.readWait)
 		tun.running.Wait()
 		tun.session.End()
@@ -500,27 +530,14 @@ func NewTunManager(option *TunOption, tun *NativeTun) (*TunManager, error) {
 
 func (t *TunManager) SetTunSupport6(support6 bool) error {
 	tunLuid := winipcfg.LUID(t.tun.LUID())
+	tunIdx := 0
+	if tunIf, err := tunLuid.Interface(); err == nil {
+		tunIdx = int(tunIf.InterfaceIndex)
+	}
 
 	if support6 {
-		// err := tunLuid.AddIPAddress(t.option.Ip6)
-		// if err != nil {
-		// 	return fmt.Errorf("failed to set IPv6 address for interface: %v", err)
-		// }
-		// a := t.option.Ip6.Addr()
-		// t.tun.ip6 = a
-		// // set dns server
-		// if len(t.option.Dns6) > 0 {
-		// 	t.tun.dnsServers = append(t.tun.dnsServers, t.option.Dns6...)
-		// 	err = tunLuid.SetDNS(windows.AF_INET6, t.option.Dns6, nil)
-		// 	if err != nil {
-		// 		return fmt.Errorf("failed to set ipv6 DNS for interface: %v", err)
-		// 	}
-		// }
-		if tunIf, err := tunLuid.Interface(); err == nil {
-			if err = nic.EnsureDefaultRouteMetricAboveZero(windows.AF_INET6, int(tunIf.InterfaceIndex)); err != nil {
-				log.Warn().Err(err).Msg("failed to raise default IPv6 NIC route metric")
-			}
-		}
+		// Raise before adding IPv6 defaults so physical metric 0 cannot win the race.
+		t.tun.syncMetricGuard(tunIdx, t.option.Route4, t.option.Route6, true)
 		for _, route := range t.option.Route6 {
 			err := tunLuid.AddRoute(route, netip.IPv6Unspecified(), 0)
 			if err != nil {
@@ -543,18 +560,11 @@ func (t *TunManager) SetTunSupport6(support6 bool) error {
 			log.Debug().Err(err).Msg("delete route entry: ff00::/8")
 		}
 	} else {
-		// err := tunLuid.FlushDNS(windows.AF_INET6)
-		// if err != nil {
-		// 	return fmt.Errorf("failed to flush ipv6 DNS for interface: %v", err)
-		// }
-		// err = tunLuid.FlushIPAddresses(windows.AF_INET6)
-		// if err != nil {
-		// 	return fmt.Errorf("failed to flush ipv6 unicast addresses: %v", err)
-		// }
 		err := tunLuid.FlushRoutes(windows.AF_INET6)
 		if err != nil {
 			return fmt.Errorf("failed to flush route: %v", err)
 		}
+		t.tun.syncMetricGuard(tunIdx, t.option.Route4, t.option.Route6, false)
 	}
 	return nil
 }

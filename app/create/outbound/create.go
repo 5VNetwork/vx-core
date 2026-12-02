@@ -286,14 +286,14 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 		if maxStreamReceiveWindow == 0 {
 			maxStreamReceiveWindow = m.GetQuic().GetMaxStreamReceiveWindowBytes()
 			if maxStreamReceiveWindow == 0 && runtime.GOOS == "ios" {
-				maxStreamReceiveWindow = 2000 * 1024
+				maxStreamReceiveWindow = 2 * 1024 * 1024
 			}
 		}
 		maxConnectionReceiveWindow := uint64(m.GetQuic().GetMaxConnectionReceiveWindow() * 1024 * 1024)
 		if maxConnectionReceiveWindow == 0 {
 			maxConnectionReceiveWindow = m.GetQuic().GetMaxConnectionReceiveWindowBytes()
 			if maxConnectionReceiveWindow == 0 && runtime.GOOS == "ios" {
-				maxConnectionReceiveWindow = 5000 * 1024
+				maxConnectionReceiveWindow = 5 * 1024 * 1024
 			}
 		}
 		keepAlive := m.GetQuic().GetKeepAlivePeriod()
