@@ -14,10 +14,17 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// SessionInterrupter cancels selector-routed sessions when filtered handlers change.
+type SessionInterrupter interface {
+	InterruptExcept(selectorTag string, allowed map[string]struct{})
+	InterruptAll(selectorTag string)
+}
+
 type Selectors struct {
-	lock      sync.RWMutex
-	started   bool
-	selectors map[string]*Selector
+	lock               sync.RWMutex
+	started            bool
+	selectors          map[string]*Selector
+	sessionInterrupter SessionInterrupter
 	// notify listeners when any selector's ipv6 support changed or any selector is added or removed
 	i.IPv6SupportChangeSubject
 	SelectedHandlersChangeNotifier
@@ -30,6 +37,15 @@ func NewSelectors() *Selectors {
 	}
 }
 
+func (s *Selectors) SetSessionInterrupter(interrupter SessionInterrupter) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	s.sessionInterrupter = interrupter
+	for _, selector := range s.selectors {
+		selector.sessionInterrupter = interrupter
+	}
+}
+
 func (s *Selectors) AddSelector(selector *Selector) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
@@ -37,6 +53,7 @@ func (s *Selectors) AddSelector(selector *Selector) {
 	if ok {
 		existing.Close()
 	}
+	selector.sessionInterrupter = s.sessionInterrupter
 	s.selectors[selector.tag] = selector
 	selector.Register(s)
 	selector.onUpdate = func(handlers []string) {
@@ -51,8 +68,11 @@ func (s *Selectors) AddSelector(selector *Selector) {
 func (s *Selectors) RemoveAllSelectors() {
 	s.lock.Lock()
 	defer s.lock.Unlock()
-	for _, selector := range s.selectors {
+	for tag, selector := range s.selectors {
 		selector.Close()
+		if s.sessionInterrupter != nil {
+			s.sessionInterrupter.InterruptAll(tag)
+		}
 	}
 	s.selectors = make(map[string]*Selector)
 }
@@ -64,6 +84,9 @@ func (s *Selectors) RemoveSelector(tag string) {
 	if selector != nil {
 		selector.Close()
 		delete(s.selectors, tag)
+		if s.sessionInterrupter != nil {
+			s.sessionInterrupter.InterruptAll(tag)
+		}
 	}
 	s.OnIPv6SupportChanged()
 }
@@ -97,8 +120,11 @@ func (s *Selectors) Start() error {
 }
 
 func (s *Selectors) Close() error {
-	for _, selector := range s.selectors {
+	for tag, selector := range s.selectors {
 		selector.Close()
+		if s.sessionInterrupter != nil {
+			s.sessionInterrupter.InterruptAll(tag)
+		}
 	}
 	return nil
 }

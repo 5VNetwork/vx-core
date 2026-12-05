@@ -11,6 +11,7 @@ import (
 
 var ErrIdle = errors.New("Idle")
 var ErrClosed = errors.New("closed")
+var ErrHandlerFilteredOut = errors.New("handler filtered out")
 
 type errorWrap struct {
 	error

@@ -42,6 +42,7 @@ type Dispatcher struct {
 
 	SessionStats        bool
 	RewriteIpv6ToDomain bool
+	SessionTracker      *SessionTracker
 
 	Flows       atomic.Int32
 	PacketConns atomic.Int32
@@ -200,6 +201,9 @@ func (d *Dispatcher) HandleFlow(ctx context.Context, dst net.Destination,
 	// 	}
 	// } else {
 	// }
+	trackedTag := ""
+	ctx, trackedTag = d.trackSelectorSession(ctx, info, handler)
+	defer d.untrackSelectorSession(info, trackedTag)
 
 loop:
 	for {
@@ -226,7 +230,9 @@ loop:
 							for _, fallback := range d.OnFallbacks {
 								fallback.OnFallback(info, handler.Tag(), nextHandler.Tag())
 							}
+							d.untrackSelectorSession(info, trackedTag)
 							handler = nextHandler
+							ctx, trackedTag = d.trackSelectorSession(ctx, info, handler)
 							rw = buf.NewSecondDdl(rw.(buf.DdlReaderWriter), mb)
 							// continue the outer loop. i.e. try next handler
 							continue loop
@@ -355,6 +361,9 @@ func (d *Dispatcher) HandlePacketConn(ctx context.Context, dst net.Destination, 
 	// 	defer udpConn.Close()
 	// 	err = helper.RelayUDPPacketConn(ctx, pc, udpConn)
 	// } else {
+	var trackedTag string
+	ctx, trackedTag = d.trackSelectorSession(ctx, info, handler)
+	defer d.untrackSelectorSession(info, trackedTag)
 	err = handler.HandlePacketConn(ctx, d.getDst(ctx, info, handler), pc)
 	// }
 	if err != nil {
@@ -362,6 +371,28 @@ func (d *Dispatcher) HandlePacketConn(ctx context.Context, dst net.Destination, 
 	}
 
 	return err
+}
+
+func (d *Dispatcher) trackSelectorSession(ctx context.Context, info *session.Info,
+	handler i.Outbound) (context.Context, string) {
+	if d.SessionTracker == nil || info.UsedSelector == "" || handler == nil {
+		return ctx, ""
+	}
+	tag := handler.Tag()
+	if tag == "" {
+		return ctx, ""
+	}
+	var cancel context.CancelCauseFunc
+	ctx, cancel = context.WithCancelCause(ctx)
+	d.SessionTracker.Track(info.UsedSelector, tag, info.ID, cancel)
+	return ctx, tag
+}
+
+func (d *Dispatcher) untrackSelectorSession(info *session.Info, outboundTag string) {
+	if d.SessionTracker == nil || info.UsedSelector == "" || outboundTag == "" {
+		return
+	}
+	d.SessionTracker.Untrack(info.UsedSelector, outboundTag, info.ID)
 }
 
 func (p *Dispatcher) onHandlerError(ctx context.Context, info *session.Info, tag string, err error) {
@@ -372,6 +403,9 @@ func (p *Dispatcher) onHandlerError(ctx context.Context, info *session.Info, tag
 		return
 	}
 	if errors.Is(err, context.Canceled) {
+		return
+	}
+	if errors.Is(err, errors.ErrHandlerFilteredOut) {
 		return
 	}
 	if errors.Is(err, io.EOF) {

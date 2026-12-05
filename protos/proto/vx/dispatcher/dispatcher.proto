@@ -22,4 +22,7 @@ message DispatcherConfig {
   bool change_domain_to_ipv6 = 10;
   // Change domain to ipv4.
   bool change_domain_to_ipv4 = 11;
+  // When true, close existing sessions whose outbound left the selector's
+  // filtered handler set (e.g. after manual node switch or auto filter change).
+  bool interrupt_sessions_on_handler_change = 12;
 }

@@ -63,9 +63,10 @@ type Selector struct {
 	pingTestInterval     time.Duration
 	unusableTestInterval time.Duration
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	closed bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	closed             bool
+	sessionInterrupter SessionInterrupter
 }
 
 type selectorConfig struct {
@@ -77,6 +78,7 @@ type selectorConfig struct {
 	OnHandlerBeingUsedChange HandlersBeingUsedUpdate
 	Dispatcher               HandlerErrorChangeSubject
 	HandlerInfo              handlerInfo
+	SessionInterrupter       SessionInterrupter
 	SpeedTestSize            uint32
 	SpeedTestSizeMin         uint32
 	SpeedTestSizeMax         uint32
@@ -98,6 +100,7 @@ func newSelector(config selectorConfig) *Selector {
 		ctx:                  ctx,
 		cancel:               cancel,
 		handlerInfo:          config.HandlerInfo,
+		sessionInterrupter:   config.SessionInterrupter,
 		handlerBeingTested:   make(map[string]struct{}),
 		speedTestSize:        config.SpeedTestSize,
 		speedTestSizeMin:     config.SpeedTestSizeMin,
@@ -238,6 +241,14 @@ func (s *Selector) Load() {
 	}
 	s.filteredHandlers = handlers
 	s.handlersLock.Unlock()
+
+	if s.sessionInterrupter != nil {
+		allowed := make(map[string]struct{}, len(handlers))
+		for _, h := range handlers {
+			allowed[h.Name()] = struct{}{}
+		}
+		s.sessionInterrupter.InterruptExcept(s.tag, allowed)
+	}
 
 	if len(handlersToBeTestedForIpv6) > 0 {
 		go func() {
