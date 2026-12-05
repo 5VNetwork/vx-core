@@ -14,7 +14,7 @@ import (
 	"github.com/5vnetwork/vx-core/app/outbound"
 	outboundstats "github.com/5vnetwork/vx-core/app/outbound/stats"
 	"github.com/5vnetwork/vx-core/app/policy"
-	"github.com/5vnetwork/vx-core/app/router/selector"
+	"github.com/5vnetwork/vx-core/app/router/selector/dbfilter"
 	"github.com/5vnetwork/vx-core/common"
 	"github.com/5vnetwork/vx-core/common/serial"
 	"github.com/5vnetwork/vx-core/i"
@@ -106,7 +106,7 @@ func buildOutbound(config *configs.TmConfig, builder *Builder, client *client.Cl
 		}
 		om.AddHandlers(handlers...)
 		if rows := config.GetOutboundHandlers(); len(rows) > 0 {
-			client.HandlerStore = selector.NewHandlerStore()
+			client.HandlerStore = dbfilter.NewHandlerStore()
 			client.HandlerStore.ReplaceFromProtos(rows)
 		}
 		return nil

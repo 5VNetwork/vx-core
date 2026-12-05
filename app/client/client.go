@@ -15,6 +15,7 @@ import (
 	"github.com/5vnetwork/vx-core/app/policy"
 	"github.com/5vnetwork/vx-core/app/router"
 	"github.com/5vnetwork/vx-core/app/router/selector"
+	"github.com/5vnetwork/vx-core/app/router/selector/dbfilter"
 	"github.com/5vnetwork/vx-core/app/subscription"
 	"github.com/5vnetwork/vx-core/app/userlogger"
 	"github.com/5vnetwork/vx-core/common"
@@ -36,7 +37,7 @@ type Client struct {
 	InboundManager  *proxy.InboundManager
 	UserLogger      *userlogger.UserLogger
 	OutboundManager *outbound.Manager
-	HandlerStore    *selector.HandlerStore
+	HandlerStore    *dbfilter.HandlerStore
 	OutStats        *outboundstats.OutStats
 	// might be nil
 	DB         Db
@@ -79,6 +80,6 @@ func (c *Client) Close() error {
 }
 
 type Db interface {
-	selector.Db
+	dbfilter.Db
 	UpdateHandler(id int, m map[string]interface{}) error
 }

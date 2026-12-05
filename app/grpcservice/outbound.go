@@ -17,6 +17,7 @@ import (
 	"github.com/5vnetwork/vx-core/app/inbound/system"
 	"github.com/5vnetwork/vx-core/app/router"
 	"github.com/5vnetwork/vx-core/app/router/selector"
+	"github.com/5vnetwork/vx-core/app/router/selector/dbfilter"
 	"github.com/5vnetwork/vx-core/app/xsqlite"
 	"github.com/5vnetwork/vx-core/i"
 
@@ -166,13 +167,13 @@ func (s *GrpcService) ChangeHandlerStore(ctx context.Context, in *ChangeHandlerS
 	log.Debug().Msg("ChangeHandlerStore")
 	if in.GetDeleteAll() {
 		if s.Client.HandlerStore == nil {
-			s.Client.HandlerStore = selector.NewHandlerStore()
+			s.Client.HandlerStore = dbfilter.NewHandlerStore()
 		}
 		s.Client.HandlerStore.ReplaceFromProtos(in.GetOutboundHandlers())
 		return &ChangeHandlerStoreResponse{}, nil
 	}
 	if s.Client.HandlerStore == nil {
-		s.Client.HandlerStore = selector.NewHandlerStore()
+		s.Client.HandlerStore = dbfilter.NewHandlerStore()
 	}
 	s.Client.HandlerStore.RemoveTags(in.GetTags())
 	s.Client.HandlerStore.SetFromProtos(in.GetOutboundHandlers())
@@ -219,7 +220,7 @@ func (s *GrpcService) ChangeSelector(ctx context.Context, in *ChangeSelectorRequ
 		s.Client.Selectors.RemoveAllSelectors()
 	}
 	for _, selectorConfig := range in.GetSelectorsToAdd() {
-		landHandlers, err := selector.ResolveLandHandlers(s.Client.DB, selectorConfig.LandHandlers, s.Client.HandlerStore)
+		landHandlers, err := dbfilter.ResolveLandHandlers(s.Client.DB, selectorConfig.LandHandlers, s.Client.HandlerStore)
 		if err != nil {
 			return nil, err
 		}
@@ -227,10 +228,10 @@ func (s *GrpcService) ChangeSelector(ctx context.Context, in *ChangeSelectorRequ
 		if selectorConfig.SelectFromOm {
 			filter = selector.NewOmFilter(selectorConfig.GetFilter(), s.Client.OutboundManager)
 		} else if _, ok := s.Client.DB.(*xsqlite.Db); ok && runtime.GOOS == "android" {
-			filter = selector.NewDbOrOmFilter(s.Client.DB, selectorConfig.GetFilter(),
+			filter = dbfilter.NewDbOrOmFilter(s.Client.DB, selectorConfig.GetFilter(),
 				landHandlers, s.Client.HandlerFactory, s.Client.HandlerStore)
 		} else {
-			filter = selector.NewDbFilter(s.Client.DB, selectorConfig.GetFilter(),
+			filter = dbfilter.NewDbFilter(s.Client.DB, selectorConfig.GetFilter(),
 				landHandlers, s.Client.HandlerFactory)
 		}
 		s.Client.Selectors.AddSelector(selector.NewSelector(selector.SelectorConfig{

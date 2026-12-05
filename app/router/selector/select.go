@@ -6,18 +6,10 @@ package selector
 import (
 	"context"
 
-	"github.com/5vnetwork/vx-core/app/xsqlite"
 	"github.com/5vnetwork/vx-core/common/session"
 	"github.com/5vnetwork/vx-core/i"
 	"github.com/rs/zerolog/log"
 )
-
-type Db interface {
-	GetAllHandlers() ([]*xsqlite.OutboundHandler, error)
-	GetHandlersByGroup(group string) ([]*xsqlite.OutboundHandler, error)
-	GetBatchedHandlers(batchSize int, offset int) ([]*xsqlite.OutboundHandler, error)
-	GetHandler(id int) *xsqlite.OutboundHandler
-}
 
 type HandlerErrorChangeSubject interface {
 	AddHandlerErrorObserver(observer i.HandlerErrorObserver)
@@ -60,43 +52,44 @@ func (h *handler) Support6() bool {
 	return h.GetSupport6() > 0
 }
 
-type oStats struct {
-	ok       int
-	ping     int
-	speed    int
-	support6 int
+// Stats holds probe metrics for an OutHandler implementation.
+type Stats struct {
+	Ok       int
+	Ping     int
+	Speed    int
+	Support6 int
 }
 
-func (o *oStats) GetSupport6() int {
-	return o.support6
+func (o *Stats) GetSupport6() int {
+	return o.Support6
 }
 
-func (o *oStats) SetSupport6(support6 int) {
-	o.support6 = support6
+func (o *Stats) SetSupport6(support6 int) {
+	o.Support6 = support6
 }
 
-func (o *oStats) GetSpeed() int {
-	return o.speed
+func (o *Stats) GetSpeed() int {
+	return o.Speed
 }
 
-func (o *oStats) SetSpeed(speed int) {
-	o.speed = speed
+func (o *Stats) SetSpeed(speed int) {
+	o.Speed = speed
 }
 
-func (o *oStats) GetPing() int {
-	return o.ping
+func (o *Stats) GetPing() int {
+	return o.Ping
 }
 
-func (o *oStats) SetPing(ping int) {
-	o.ping = ping
+func (o *Stats) SetPing(ping int) {
+	o.Ping = ping
 }
 
-func (o *oStats) GetOk() int {
-	return o.ok
+func (o *Stats) GetOk() int {
+	return o.Ok
 }
 
-func (o *oStats) SetOk(ok int) {
-	o.ok = ok
+func (o *Stats) SetOk(ok int) {
+	o.Ok = ok
 }
 
 func TestHandlerPing(ctx context.Context, s Tester, item OutHandler) {

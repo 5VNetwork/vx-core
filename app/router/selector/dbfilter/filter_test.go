@@ -1,4 +1,4 @@
-package selector
+package dbfilter
 
 import (
 	"fmt"
@@ -583,4 +583,39 @@ func TestFilter_GetHandlers_ErrorExhaustion(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, handlers)
 	assert.Equal(t, "cannot get handlers", err.Error())
+}
+
+func TestDbOrOmFilter_EmptyRemoteIsFinal(t *testing.T) {
+	remote := new(MockDb)
+	// Remote succeeds with no selected match — do not override with store.
+	remote.On("GetBatchedHandlers", 100, 0).Return([]*xsqlite.OutboundHandler{
+		createTestHandler(1, "a", nil, 0, false),
+	}, nil)
+	remote.On("GetBatchedHandlers", 100, 100).Return([]*xsqlite.OutboundHandler{}, nil)
+
+	store := NewHandlerStore()
+	store.Replace([]*xsqlite.OutboundHandler{
+		createTestHandler(2, "b", nil, 0, true),
+	}, nil)
+
+	filter := NewDbOrOmFilter(remote, &router.SelectorConfig_Filter{Selected: true}, nil, nil, store)
+	handlers, err := filter.GetHandlers()
+	assert.NoError(t, err)
+	assert.Len(t, handlers, 0)
+}
+
+func TestDbOrOmFilter_RemoteErrorFallsBackToStore(t *testing.T) {
+	remote := new(MockDb)
+	remote.On("GetBatchedHandlers", 100, 0).Return([]*xsqlite.OutboundHandler{}, fmt.Errorf("unavailable")).Times(3)
+
+	store := NewHandlerStore()
+	store.Replace([]*xsqlite.OutboundHandler{
+		createTestHandler(2, "b", nil, 0, true),
+	}, nil)
+
+	filter := NewDbOrOmFilter(remote, &router.SelectorConfig_Filter{Selected: true}, nil, nil, store)
+	handlers, err := filter.GetHandlers()
+	assert.NoError(t, err)
+	assert.Len(t, handlers, 1)
+	assert.Equal(t, "2", handlers[0].Name())
 }

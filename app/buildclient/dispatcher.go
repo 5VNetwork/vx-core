@@ -18,6 +18,7 @@ import (
 	"github.com/5vnetwork/vx-core/app/policy"
 	"github.com/5vnetwork/vx-core/app/router"
 	"github.com/5vnetwork/vx-core/app/router/selector"
+	"github.com/5vnetwork/vx-core/app/router/selector/dbfilter"
 	"github.com/5vnetwork/vx-core/app/sniff"
 	"github.com/5vnetwork/vx-core/app/tester"
 	"github.com/5vnetwork/vx-core/app/userlogger"
@@ -34,6 +35,10 @@ func Handler(config *configs.TmConfig, fc *Builder, cc *client.Client) error {
 		FallbackTimeout:     time.Duration(config.GetDispatcher().GetFallbackTimeout()) * time.Second,
 		SessionStats:        config.GetDispatcher().GetSessionStats(),
 		RewriteIpv6ToDomain: config.GetDispatcher().GetIpv6UseDomain(),
+	}
+	if config.GetDispatcher().GetInterruptSessionsOnHandlerChange() {
+		d.SessionTracker = dispatcher.NewSessionTracker()
+		selectors.SetSessionInterrupter(d.SessionTracker)
 	}
 
 	if config.Log.LogLevel == configs.Level_DEBUG {
@@ -98,16 +103,16 @@ func Handler(config *configs.TmConfig, fc *Builder, cc *client.Client) error {
 			} else {
 				err := fc.requireFeature(func(tester *tester.Tester,
 					db client.Db, handlerFactory *handlerfactory.HandlerFactory) error {
-					landHandlers, err := selector.ResolveLandHandlers(db, selectorConfig.LandHandlers, cc.HandlerStore)
+					landHandlers, err := dbfilter.ResolveLandHandlers(db, selectorConfig.LandHandlers, cc.HandlerStore)
 					if err != nil {
 						return err
 					}
 					var filter selector.Filter
 					if config.GetDbPath() == "" && config.GetServicePort() != 0 && runtime.GOOS == "android" {
-						filter = selector.NewDbOrOmFilter(db, selectorConfig.GetFilter(),
+						filter = dbfilter.NewDbOrOmFilter(db, selectorConfig.GetFilter(),
 							landHandlers, handlerFactory, cc.HandlerStore)
 					} else {
-						filter = selector.NewDbFilter(db, selectorConfig.GetFilter(),
+						filter = dbfilter.NewDbFilter(db, selectorConfig.GetFilter(),
 							landHandlers, handlerFactory)
 					}
 					selectors.AddSelector(selector.NewSelector(selector.SelectorConfig{

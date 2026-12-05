@@ -43,11 +43,11 @@ func (f *MockFilter) UpdateFilterConfig(filterConfig *router.SelectorConfig_Filt
 func (f *MockFilter) AddMockHandler(name string, speed, ping, support6, ok int) {
 	handler := &testOutHandler{
 		name: name,
-		oStats: oStats{
-			speed:    speed,
-			ping:     ping,
-			support6: support6,
-			ok:       ok,
+		Stats: Stats{
+			Speed:    speed,
+			Ping:     ping,
+			Support6: support6,
+			Ok:       ok,
 		},
 	}
 	f.handlers = append(f.handlers, handler)
@@ -162,7 +162,7 @@ func (t *MockTester) TestPing(ctx context.Context, h i.Outbound) int {
 // testOutHandler implements outHandler interface for testing
 type testOutHandler struct {
 	name string
-	oStats
+	Stats
 }
 
 func (t *testOutHandler) GetHandler() (i.Outbound, error) {
@@ -532,9 +532,9 @@ func TestLeastPingStrategy_Select(t *testing.T) {
 	strategy := &leastPingStrategy{}
 
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ping: 100, ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{ping: 50, ok: 1}},
-		&testOutHandler{name: "handler3", oStats: oStats{ping: 200, ok: 1}},
+		&testOutHandler{name: "handler1", Stats: Stats{Ping: 100, Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Ping: 50, Ok: 1}},
+		&testOutHandler{name: "handler3", Stats: Stats{Ping: 200, Ok: 1}},
 	}
 
 	// Act
@@ -549,8 +549,8 @@ func TestLeastPingStrategy_Select_UntestedHandler(t *testing.T) {
 	strategy := &leastPingStrategy{}
 
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ping: 100, ok: -1}},
-		&testOutHandler{name: "handler2", oStats: oStats{ping: 0, ok: 0}}, // Untested
+		&testOutHandler{name: "handler1", Stats: Stats{Ping: 100, Ok: -1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Ping: 0, Ok: 0}}, // Untested
 	}
 
 	// Act
@@ -565,9 +565,9 @@ func TestHighestThroughputStrategy_Select(t *testing.T) {
 	strategy := &highestThroughputStrategy{}
 
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{speed: 100, ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{speed: 500, ok: 1}},
-		&testOutHandler{name: "handler3", oStats: oStats{speed: 200, ok: 1}},
+		&testOutHandler{name: "handler1", Stats: Stats{Speed: 100, Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Speed: 500, Ok: 1}},
+		&testOutHandler{name: "handler3", Stats: Stats{Speed: 200, Ok: 1}},
 	}
 
 	// Act
@@ -582,9 +582,9 @@ func TestAllStrategy_Select(t *testing.T) {
 	strategy := &allStrategy{}
 
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{ok: -1}},
-		&testOutHandler{name: "handler3", oStats: oStats{ok: 1}},
+		&testOutHandler{name: "handler1", Stats: Stats{Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Ok: -1}},
+		&testOutHandler{name: "handler3", Stats: Stats{Ok: 1}},
 	}
 
 	// Act
@@ -598,9 +598,9 @@ func TestAllOkStrategy_Select(t *testing.T) {
 	strategy := &allOkStrategy{}
 
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{ok: -1}},
-		&testOutHandler{name: "handler3", oStats: oStats{ok: 0}},
+		&testOutHandler{name: "handler1", Stats: Stats{Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Ok: -1}},
+		&testOutHandler{name: "handler3", Stats: Stats{Ok: 0}},
 	}
 
 	// Act
@@ -615,10 +615,10 @@ func TestTopPingStrategy_Select(t *testing.T) {
 
 	// Min ping = 100ms, 30% above = 130. Select all with ping <= 130.
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ping: 100, ok: 1}}, // best, in
-		&testOutHandler{name: "handler2", oStats: oStats{ping: 120, ok: 1}}, // in
-		&testOutHandler{name: "handler3", oStats: oStats{ping: 130, ok: 1}}, // in (boundary)
-		&testOutHandler{name: "handler4", oStats: oStats{ping: 140, ok: 1}}, // out (> 130)
+		&testOutHandler{name: "handler1", Stats: Stats{Ping: 100, Ok: 1}}, // best, in
+		&testOutHandler{name: "handler2", Stats: Stats{Ping: 120, Ok: 1}}, // in
+		&testOutHandler{name: "handler3", Stats: Stats{Ping: 130, Ok: 1}}, // in (boundary)
+		&testOutHandler{name: "handler4", Stats: Stats{Ping: 140, Ok: 1}}, // out (> 130)
 	}
 
 	selected := strategy.Select(handlers)
@@ -635,9 +635,9 @@ func TestTopPingStrategy_Select_ThresholdBoundary(t *testing.T) {
 
 	// Min ping = 100ms, 30% = 30, threshold = 130. Only handlers with ping <= 130.
 	handlers := []OutHandler{
-		&testOutHandler{name: "best", oStats: oStats{ping: 100, ok: 1}},
-		&testOutHandler{name: "in1", oStats: oStats{ping: 130, ok: 1}},
-		&testOutHandler{name: "out", oStats: oStats{ping: 131, ok: 1}},
+		&testOutHandler{name: "best", Stats: Stats{Ping: 100, Ok: 1}},
+		&testOutHandler{name: "in1", Stats: Stats{Ping: 130, Ok: 1}},
+		&testOutHandler{name: "out", Stats: Stats{Ping: 131, Ok: 1}},
 	}
 
 	selected := strategy.Select(handlers)
@@ -655,9 +655,9 @@ func TestTopPingStrategy_Select_NoPingData(t *testing.T) {
 
 	// No handler with ok>0 and ping>0 -> fallback to all with ok >= 0
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{ping: 0, ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{ping: 0, ok: 0}},
-		&testOutHandler{name: "handler3", oStats: oStats{ping: 0, ok: -1}},
+		&testOutHandler{name: "handler1", Stats: Stats{Ping: 0, Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Ping: 0, Ok: 0}},
+		&testOutHandler{name: "handler3", Stats: Stats{Ping: 0, Ok: -1}},
 	}
 
 	selected := strategy.Select(handlers)
@@ -683,11 +683,11 @@ func TestTopThroughputStrategy_Select(t *testing.T) {
 
 	// Max speed = 100, 70% = 70. Select all with speed >= 70.
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{speed: 100, ok: 1}}, // max, in
-		&testOutHandler{name: "handler2", oStats: oStats{speed: 80, ok: 1}},  // in
-		&testOutHandler{name: "handler3", oStats: oStats{speed: 70, ok: 1}},  // boundary, in
-		&testOutHandler{name: "handler4", oStats: oStats{speed: 69, ok: 1}},  // out
-		&testOutHandler{name: "handler5", oStats: oStats{speed: 50, ok: 1}},  // out
+		&testOutHandler{name: "handler1", Stats: Stats{Speed: 100, Ok: 1}}, // max, in
+		&testOutHandler{name: "handler2", Stats: Stats{Speed: 80, Ok: 1}},  // in
+		&testOutHandler{name: "handler3", Stats: Stats{Speed: 70, Ok: 1}},  // boundary, in
+		&testOutHandler{name: "handler4", Stats: Stats{Speed: 69, Ok: 1}},  // out
+		&testOutHandler{name: "handler5", Stats: Stats{Speed: 50, Ok: 1}},  // out
 	}
 
 	selected := strategy.Select(handlers)
@@ -704,9 +704,9 @@ func TestTopThroughputStrategy_Select_ThresholdBoundary(t *testing.T) {
 
 	// Max speed = 100, 70% = 70. Select speed >= 70.
 	handlers := []OutHandler{
-		&testOutHandler{name: "max", oStats: oStats{speed: 100, ok: 1}},
-		&testOutHandler{name: "in", oStats: oStats{speed: 70, ok: 1}},
-		&testOutHandler{name: "out", oStats: oStats{speed: 69, ok: 1}},
+		&testOutHandler{name: "max", Stats: Stats{Speed: 100, Ok: 1}},
+		&testOutHandler{name: "in", Stats: Stats{Speed: 70, Ok: 1}},
+		&testOutHandler{name: "out", Stats: Stats{Speed: 69, Ok: 1}},
 	}
 
 	selected := strategy.Select(handlers)
@@ -724,9 +724,9 @@ func TestTopThroughputStrategy_Select_NoSpeedData(t *testing.T) {
 
 	// All speed 0 -> fallback to all with ok >= 0
 	handlers := []OutHandler{
-		&testOutHandler{name: "handler1", oStats: oStats{speed: 0, ok: 1}},
-		&testOutHandler{name: "handler2", oStats: oStats{speed: 0, ok: 0}},
-		&testOutHandler{name: "handler3", oStats: oStats{speed: 0, ok: -1}},
+		&testOutHandler{name: "handler1", Stats: Stats{Speed: 0, Ok: 1}},
+		&testOutHandler{name: "handler2", Stats: Stats{Speed: 0, Ok: 0}},
+		&testOutHandler{name: "handler3", Stats: Stats{Speed: 0, Ok: -1}},
 	}
 
 	selected := strategy.Select(handlers)
@@ -964,7 +964,7 @@ func TestTestHandlerSpeed(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -983,7 +983,7 @@ func TestTestHandlerSpeed_Failure(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -1002,7 +1002,7 @@ func TestTestHandlerPing(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -1021,7 +1021,7 @@ func TestTestHandlerUsable(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -1039,7 +1039,7 @@ func TestTestHandlerUsable_Failure(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -1059,7 +1059,7 @@ func TestTestHandler6(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
@@ -1077,7 +1077,7 @@ func TestTestHandler6_NoSupport(t *testing.T) {
 
 	handler := &testOutHandler{
 		name:   "handler1",
-		oStats: oStats{},
+		Stats: Stats{},
 	}
 
 	// Act
