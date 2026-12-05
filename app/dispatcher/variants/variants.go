@@ -43,8 +43,13 @@ func (w *TimeoutReaderWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 }
 
 func (w *TimeoutReaderWriter) ReadMultiBuffer() (buf.MultiBuffer, error) {
-	w.Idle.Update()
+	// Update only after real uplink data. Updating before ReadMultiBuffer
+	// refreshed idle while blocked on an empty pipe and roughly doubled the
+	// effective UDP idle timeout.
 	m, err := w.ReaderWriter.ReadMultiBuffer()
+	if !m.IsEmpty() {
+		w.Idle.Update()
+	}
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			if w.Timeout.DownLinkOnlyTimeout() != 0 {
@@ -80,8 +85,11 @@ func (w *TimeoutDeadlineRW) WriteMultiBuffer(mb buf.MultiBuffer) error {
 }
 
 func (w *TimeoutDeadlineRW) ReadMultiBuffer() (buf.MultiBuffer, error) {
-	w.Idle.Update()
+	// See TimeoutReaderWriter.ReadMultiBuffer: do not refresh idle before read.
 	m, err := w.DeadlineRW.ReadMultiBuffer()
+	if !m.IsEmpty() {
+		w.Idle.Update()
+	}
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			if w.Timeout.DownLinkOnlyTimeout() != 0 {
@@ -99,8 +107,11 @@ type TimeoutPacketConn struct {
 }
 
 func (p *TimeoutPacketConn) ReadPacket() (*udp.Packet, error) {
-	p.Idle.Update()
-	return p.PacketReaderWriter.ReadPacket()
+	packet, err := p.PacketReaderWriter.ReadPacket()
+	if err == nil && packet != nil {
+		p.Idle.Update()
+	}
+	return packet, err
 }
 
 func (p *TimeoutPacketConn) WritePacket(packet *udp.Packet) error {
