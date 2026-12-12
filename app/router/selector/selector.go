@@ -207,6 +207,7 @@ func (s *Selector) Load() {
 	handlersToBeTestedForSpeed := make([]OutHandler, 0, len(handlers))
 	handlersToBeTestedForIpv6 := make([]OutHandler, 0, len(handlers))
 	handlersToBeTestedForPing := make([]OutHandler, 0, len(handlers))
+	handlersToBeTestedForUsable := make([]OutHandler, 0, len(handlers))
 	for _, os := range handlers {
 		index := slices.IndexFunc(s.filteredHandlers, func(h OutHandler) bool {
 			return h.Name() == os.Name()
@@ -236,7 +237,7 @@ func (s *Selector) Load() {
 			handlersToBeTestedForPing = append(handlersToBeTestedForPing, os)
 		}
 		if os.GetOk() == 0 {
-			handlersToBeTestedForPing = append(handlersToBeTestedForPing, os)
+			handlersToBeTestedForUsable = append(handlersToBeTestedForUsable, os)
 		}
 	}
 	s.filteredHandlers = handlers
@@ -265,6 +266,12 @@ func (s *Selector) Load() {
 	if len(handlersToBeTestedForPing) > 0 {
 		go func() {
 			s.testItems(handlersToBeTestedForPing, TestHandlerPing)
+			s.SetHandlers()
+		}()
+	}
+	if len(handlersToBeTestedForUsable) > 0 {
+		go func() {
+			s.testItems(handlersToBeTestedForUsable, TestHandlerUsable)
 			s.SetHandlers()
 		}()
 	}
