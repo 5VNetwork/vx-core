@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/5vnetwork/vx-core/common/appid"
-	"github.com/5vnetwork/vx-core/common/buf"
+	"github.com/5vnetwork/vx-core/common/net/udp"
 	"github.com/5vnetwork/vx-core/common/session"
 	"github.com/5vnetwork/vx-core/i"
 	"github.com/rs/zerolog"
@@ -40,15 +40,16 @@ func (p *DebugHook) AfterHandlerSelection(ctx context.Context, info *session.Inf
 	if handler != nil {
 		tag = handler.Tag()
 	}
-	if _, ok := rw.(buf.ReaderWriter); ok {
+	if _, ok := rw.(udp.PacketReaderWriter); ok {
+		log.Ctx(ctx).Debug().Str("udp src", info.Source.String()).Str("inbound", info.InboundTag).
+			Str("sniff", info.SniffedDomain).Str("dst", info.Target.String()).Str("outbound", tag).
+			Str("app", info.AppId).Str("protocol", info.Protocol).Msg("packetconn info")
+	} else {
 		log.Ctx(ctx).Debug().Str("dst", info.Target.String()).Str("out_tag", tag).
 			Any("net", info.Target.Network.String()).Str("in_tag", info.InboundTag).
 			Str("src", info.Source.String()).Str("sniffed_domain", info.SniffedDomain).
 			Str("app", info.AppId).Str("protocol", info.Protocol).Msg("flow info")
-	} else {
-		log.Ctx(ctx).Debug().Str("udp src", info.Source.String()).Str("inbound", info.InboundTag).
-			Str("sniff", info.SniffedDomain).Str("dst", info.Target.String()).Str("outbound", tag).
-			Str("app", info.AppId).Str("protocol", info.Protocol).Msg("packetconn info")
+
 	}
 	return ctx, rw, nil
 }
