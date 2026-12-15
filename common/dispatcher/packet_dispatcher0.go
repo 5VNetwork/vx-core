@@ -120,7 +120,7 @@ func (s *PacketDispatcher0) getTimeoutLink(dest net.Destination) ([]*tLink0, err
 		ctx:  ctx,
 		Link: iLink,
 	}
-	tLink.lastResponseTime.Store(time.Now().Unix())
+	tLink.lastResponseTime.Store(time.Now().UnixMilli())
 	if s.linkLifetime > 0 {
 		expireTime := time.Now().Add(s.linkLifetime)
 		tLink.obseleteTime = &expireTime
@@ -203,11 +203,22 @@ func (s *PacketDispatcher0) removeTLink(dest net.Destination, tLink *tLink0) {
 	}
 }
 
+const (
+	// a link is active if it has received a response within this duration
+	tLinkActiveWindow = 4 * time.Second
+	// a link is considered broken if a packet sent on it has not been
+	// answered within this duration
+	tLinkUnansweredTimeout = 2 * time.Second
+)
+
 type tLink0 struct {
 	*pipe.Link
+	// unix milli
 	lastResponseTime atomic.Int64
-	obseleteTime     *time.Time
-	ctx              context.Context
+	// unix milli of the oldest packet sent after the last response; 0 if none
+	unansweredSince atomic.Int64
+	obseleteTime    *time.Time
+	ctx             context.Context
 }
 
 func (t *tLink0) IsOld() bool {
@@ -215,13 +226,27 @@ func (t *tLink0) IsOld() bool {
 }
 
 func (t *tLink0) isActive() bool {
-	return time.Now().Unix()-t.lastResponseTime.Load() < 4
+	now := time.Now().UnixMilli()
+	if since := t.unansweredSince.Load(); since != 0 &&
+		now-since >= tLinkUnansweredTimeout.Milliseconds() {
+		return false
+	}
+	return now-t.lastResponseTime.Load() < tLinkActiveWindow.Milliseconds()
+}
+
+func (t *tLink0) WriteMultiBuffer(mb buf.MultiBuffer) error {
+	err := t.Link.WriteMultiBuffer(mb)
+	if err == nil {
+		t.unansweredSince.CompareAndSwap(0, time.Now().UnixMilli())
+	}
+	return err
 }
 
 func (t *tLink0) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	mb, err := t.Link.ReadMultiBuffer()
 	if mb.Len() > 0 {
-		t.lastResponseTime.Store(time.Now().Unix())
+		t.lastResponseTime.Store(time.Now().UnixMilli())
+		t.unansweredSince.Store(0)
 		// if old > 0 && time.Now().Unix()-old > 4 {
 		// 	log.Ctx(t.ctx).Debug().Int64("since", time.Now().Unix()-old).Msg("an inactive tlink is still alive")
 		// }
