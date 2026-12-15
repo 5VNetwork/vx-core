@@ -187,6 +187,10 @@ func (s *Selector) GetHandler(info *session.Info) i.Outbound {
 	return s.getBalancer().GetHandler(info)
 }
 
+func (s *Selector) Support6() bool {
+	return s.balancer.Support6()
+}
+
 type handlerInfo interface {
 	IsHandlerActive(tag string) bool
 }

@@ -24,6 +24,11 @@ type HijackDns struct {
 	requests      chan *udp.Packet
 	responses     chan *udp.Packet
 	enableFakeDns atomic.Bool
+	ReturnEmpty   ReturnEmpty
+}
+
+type ReturnEmpty interface {
+	ReturnEmptyMsg(msg DnsMsgMeta) bool
 }
 
 func NewHijackDns(local *StaticDnsServer, rules []*DnsRule, enableDns bool) *HijackDns {
@@ -84,7 +89,7 @@ func NewDnsRule(dnsServer DnsServer, conditions ...Condition) *DnsRule {
 	}
 }
 
-func (d *DnsRule) match(msg *DnsMsgMeta) bool {
+func (d *DnsRule) match(msg DnsMsgMeta) bool {
 	for _, condition := range d.conditions {
 		if !condition.Match(msg) {
 			return false
@@ -98,7 +103,7 @@ type DnsMsgMeta struct {
 	Src *net.Destination
 }
 
-func (d *HijackDns) HandleQuery(ctx context.Context, msg *DnsMsgMeta, tcp bool) (*dns.Msg, error) {
+func (d *HijackDns) HandleQuery(ctx context.Context, msg DnsMsgMeta, tcp bool) (*dns.Msg, error) {
 	if len(msg.Question) == 0 {
 		return nil, ErrNoQuestion
 	}
@@ -106,6 +111,10 @@ func (d *HijackDns) HandleQuery(ctx context.Context, msg *DnsMsgMeta, tcp bool) 
 		if rp, ok := d.local.ReplyFor(msg.Msg); ok {
 			return rp, nil
 		}
+	}
+
+	if d.ReturnEmpty != nil && d.ReturnEmpty.ReturnEmptyMsg(msg) {
+		return emptyReply(msg.Msg), nil
 	}
 
 	d.ruleLock.RLock()
@@ -187,6 +196,14 @@ func (dsp *HijackDns) dispatchWorker() {
 					continue
 				}
 			}
+
+			dnsMsgMeta := DnsMsgMeta{Msg: &msg, Src: &p.Source}
+
+			if dsp.ReturnEmpty != nil && dsp.ReturnEmpty.ReturnEmptyMsg(dnsMsgMeta) {
+				dsp.writeReply(p, emptyReply(&msg))
+				continue
+			}
+
 			found := false
 			dsp.ruleLock.RLock()
 			rules := dsp.dnsRules
@@ -196,7 +213,7 @@ func (dsp *HijackDns) dispatchWorker() {
 				if isFakeDns(rule.dnsServer) && !dsp.enableFakeDns.Load() {
 					continue
 				}
-				if rule.match(&DnsMsgMeta{Msg: &msg, Src: &p.Source}) {
+				if rule.match(dnsMsgMeta) {
 					found = true
 					if dnsConn, ok := rule.dnsServer.(DnsConn); ok {
 						err := dnsConn.WritePacket(p)
@@ -269,5 +286,5 @@ func (d *HijackDnsToDnsServer) Name() string {
 }
 
 func (d *HijackDnsToDnsServer) HandleQuery(ctx context.Context, msg *dns.Msg, tcp bool) (*dns.Msg, error) {
-	return d.HijackDns.HandleQuery(ctx, &DnsMsgMeta{Msg: msg}, tcp)
+	return d.HijackDns.HandleQuery(ctx, DnsMsgMeta{Msg: msg}, tcp)
 }

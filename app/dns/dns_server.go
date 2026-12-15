@@ -39,7 +39,7 @@ type ConditionDnsServer struct {
 }
 
 type Condition interface {
-	Match(msg *DnsMsgMeta) bool
+	Match(msg DnsMsgMeta) bool
 }
 
 func NewConditionDnsServer(dnsServer DnsServer, conditions ...Condition) *ConditionDnsServer {
@@ -49,7 +49,7 @@ func NewConditionDnsServer(dnsServer DnsServer, conditions ...Condition) *Condit
 	}
 }
 
-func (d *ConditionDnsServer) MatchConditions(msg *DnsMsgMeta) bool {
+func (d *ConditionDnsServer) MatchConditions(msg DnsMsgMeta) bool {
 	for _, condition := range d.conditions {
 		if !condition.Match(msg) {
 			return false

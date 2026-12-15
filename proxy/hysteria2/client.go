@@ -739,7 +739,8 @@ func (d *HysClient) dialCommon(ctx context.Context, dst net.Destination) (net.Co
 		// 		target.Address = net.IPAddress(ips[rand.Intn(len(ips))])
 		// 	}
 		// }
-		conn = &HyUdpConnToNetConn{addr: dst.NetAddr(), hyUdpConn: udpConn}
+		conn = &HyUdpConnToNetConn{addr: dst.NetAddr(),
+			hyUdpConn: udpConn, debug: zerolog.GlobalLevel() == zerolog.DebugLevel}
 	} else {
 		conn, wrappedClient, err = d.tcp(ctx, dst)
 		if err != nil {
@@ -1047,6 +1048,7 @@ func (c *HyPacketConn) SetWriteDeadline(t time.Time) error {
 type HyUdpConnToNetConn struct {
 	addr      string
 	hyUdpConn client.HyUDPConn
+	debug     bool
 }
 
 func (c *HyUdpConnToNetConn) Read(p []byte) (n int, err error) {
@@ -1054,8 +1056,8 @@ func (c *HyUdpConnToNetConn) Read(p []byte) (n int, err error) {
 	if err != nil {
 		return 0, fmt.Errorf("failed to receive: %w", err)
 	}
-	if src != c.addr {
-		log.Warn().Str("src", src).Str("addr", c.addr).Msg("hys udp conn to net conn src not equal to addr")
+	if c.debug && src != c.addr {
+		log.Debug().Str("src", src).Str("addr", c.addr).Msg("hys udp conn to net conn src not equal to addr")
 	}
 	n = copy(p, data)
 	return n, nil

@@ -378,6 +378,7 @@ func (d *ResolveDomainDialer) Dial(ctx context.Context, dst net1.Destination) (n
 			}
 			// try another ip set
 			if strategy == domain.DomainStrategy_Speed {
+				log.Ctx(ctx).Warn().Msg("trying another ip set")
 				var anotherIpSet []net.IP
 				isIpv4 := ips[0].To4() != nil
 				if isIpv4 && d.DefaultInterfaceInfo.SupportIPv6() > 0 {
