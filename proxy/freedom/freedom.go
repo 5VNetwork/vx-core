@@ -109,15 +109,18 @@ func (c *FreedomHandler) dial(ctx context.Context, dst net.Destination) (net.Con
 	}
 	results := make(chan result, 2)
 	var won atomic.Bool
-	dial := func(d net.Destination) {
+	dial := func(d net.Destination, fallback bool) {
 		conn, err := c.Dialer.Dial(ctx, d)
 		if err == nil && !won.CompareAndSwap(false, true) {
 			conn.Close() // the other dial already won
 			return
 		}
+		if fallback && err == nil {
+			log.Ctx(ctx).Debug().Str("domain", info.SniffedDomain).Msg("dial fallback succ")
+		}
 		results <- result{conn, err}
 	}
-	go dial(dst)
+	go dial(dst, false)
 
 	timer := time.NewTimer(c.FallbackInterval)
 	defer timer.Stop()
@@ -125,13 +128,14 @@ func (c *FreedomHandler) dial(ctx context.Context, dst net.Destination) (net.Con
 	case r := <-results:
 		return r.conn, r.err
 	case <-timer.C:
+		log.Ctx(ctx).Debug().Str("domain", info.SniffedDomain).Msg("dial original ip fallback")
 	}
 
 	go dial(net.Destination{
 		Address: net.DomainAddress(info.SniffedDomain),
 		Port:    dst.Port,
 		Network: dst.Network,
-	})
+	}, true)
 	r := <-results
 	if r.err == nil {
 		return r.conn, nil
