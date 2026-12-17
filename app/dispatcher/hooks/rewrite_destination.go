@@ -5,11 +5,11 @@ package hooks
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/5vnetwork/vx-core/app/sniff"
-	"github.com/5vnetwork/vx-core/common/errors"
 	"github.com/5vnetwork/vx-core/common/net"
 	mynet "github.com/5vnetwork/vx-core/common/net"
 	"github.com/5vnetwork/vx-core/common/net/udp"
@@ -161,7 +161,7 @@ func (p *RealIpPacketConn) ReadPacket() (*udp.Packet, error) {
 					return nil, err
 				}
 				if len(ips) == 0 {
-					return nil, errors.New("failed to find ip for a domain")
+					return nil, fmt.Errorf("failed to find ip for a domain: %s", d)
 				}
 				newTarget := net.IPAddress(ips[0])
 				log.Ctx(p.ctx).Debug().IPAddr("original target", originalTarget.IP()).
@@ -173,7 +173,7 @@ func (p *RealIpPacketConn) ReadPacket() (*udp.Packet, error) {
 					log.Ctx(p.ctx).Warn().Int("len", len(p.m)).Msg("rewrite destination cache grew beyond threshold")
 				}
 			} else {
-				return nil, errors.New("failed to find domain for a fake ip")
+				return nil, fmt.Errorf("failed to find domain for a fake ip: %s", originalTarget.String())
 			}
 		} else {
 			p.m[originalTarget] = originalTarget

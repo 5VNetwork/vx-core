@@ -119,7 +119,7 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 		return nil, fmt.Errorf("failed to create proxy client config: %w", err)
 	}
 
-	if _, ok := m.(*configs.FreedomConfig); ok {
+	if freedomConfig, ok := m.(*configs.FreedomConfig); ok {
 		transportConfig := create.TransportConfigToMemoryConfig(config.Transport, nil, nil, config.ECHResolver)
 		transportConfig.DomainStrategy = domain.DomainStrategy(config.DomainStrategy)
 		dialer, err := df.GetDialer(transportConfig)
@@ -135,6 +135,7 @@ func NewOutHandler(config *Config) (i.Outbound, error) {
 			ipr = &dns.GoDnsResolver{}
 		}
 		freedomHandler := freedom.New(dialer, pl, config.Tag, ipr)
+		freedomHandler.FallbackInterval = time.Duration(freedomConfig.GetFallbackInterval()) * time.Millisecond
 		return freedomHandler, nil
 	}
 

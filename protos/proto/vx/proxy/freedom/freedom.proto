@@ -2,4 +2,9 @@ syntax = "proto3";
 package vx.proxy.freedom;
 option go_package = "buf.build/gen/go/vvvvv/vx/protocolbuffers/go/vx/proxy";
 
-message FreedomConfig {}
+message FreedomConfig {
+  // In milliseconds. When dialing an ip destination has not succeeded after
+  // this interval, also dial the sniffed domain of the session and use
+  // whichever connection is established first. 0 disables fallback.
+  uint32 fallback_interval = 1;
+}

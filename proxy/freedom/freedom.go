@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/5vnetwork/vx-core/common/buf"
 	"github.com/5vnetwork/vx-core/common/errors"
 	"github.com/5vnetwork/vx-core/common/net"
 	"github.com/5vnetwork/vx-core/common/net/udp"
+	"github.com/5vnetwork/vx-core/common/session"
 	"github.com/5vnetwork/vx-core/i"
 	"github.com/5vnetwork/vx-core/proxy/helper"
 
@@ -20,6 +23,11 @@ type FreedomHandler struct {
 	Dialer         i.Dialer
 	PacketListener i.PacketListener
 	Dns            i.IPResolver
+	// FallbackInterval, if > 0, enables fallback dialing: when dialing an ip
+	// destination has not succeeded after this interval, a second dial to the
+	// session's sniffed domain is started in parallel. The first connection
+	// established is used; the other one is closed once it completes.
+	FallbackInterval time.Duration
 }
 
 func New(dialer i.Dialer, pl i.PacketListener, tag string, dns i.IPResolver) *FreedomHandler {
@@ -67,7 +75,7 @@ func (c *FreedomHandler) HandleFlow(ctx context.Context, dst net.Destination, rw
 		return errors.New("freedom.Client does not know the request destination")
 	}
 
-	conn, err := c.Dialer.Dial(ctx, target)
+	conn, err := c.dial(ctx, target)
 	if err != nil {
 		return fmt.Errorf("failed to open connection to %s, %w", target.String(), err)
 	}
@@ -78,6 +86,61 @@ func (c *FreedomHandler) HandleFlow(ctx context.Context, dst net.Destination, rw
 	writer := buf.NewWriter(conn)
 	reader := buf.NewReader(conn)
 	return helper.Relay(ctx, rw, rw, reader, writer)
+}
+
+// dial dials dst. If fallback is enabled, dst is an ip and the session has a
+// sniffed domain, a dial to the sniffed domain is started once FallbackInterval
+// elapses without the original dial completing. The first connection
+// established is returned; the other dial is not cancelled and its conn is
+// closed if it succeeds later.
+func (c *FreedomHandler) dial(ctx context.Context, dst net.Destination) (net.Conn, error) {
+	if c.FallbackInterval <= 0 || !dst.Address.Family().IsIP() ||
+		dst.Network != net.Network_TCP {
+		return c.Dialer.Dial(ctx, dst)
+	}
+	info := session.InfoFromContext(ctx)
+	if info == nil || info.SniffedDomain == "" {
+		return c.Dialer.Dial(ctx, dst)
+	}
+
+	type result struct {
+		conn net.Conn
+		err  error
+	}
+	results := make(chan result, 2)
+	var won atomic.Bool
+	dial := func(d net.Destination) {
+		conn, err := c.Dialer.Dial(ctx, d)
+		if err == nil && !won.CompareAndSwap(false, true) {
+			conn.Close() // the other dial already won
+			return
+		}
+		results <- result{conn, err}
+	}
+	go dial(dst)
+
+	timer := time.NewTimer(c.FallbackInterval)
+	defer timer.Stop()
+	select {
+	case r := <-results:
+		return r.conn, r.err
+	case <-timer.C:
+	}
+
+	go dial(net.Destination{
+		Address: net.DomainAddress(info.SniffedDomain),
+		Port:    dst.Port,
+		Network: dst.Network,
+	})
+	r := <-results
+	if r.err == nil {
+		return r.conn, nil
+	}
+	r2 := <-results
+	if r2.err == nil {
+		return r2.conn, nil
+	}
+	return nil, errors.Join(r.err, r2.err)
 }
 
 func (c *FreedomHandler) HandlePacketConn(ctx context.Context, dst net.Destination, rw udp.PacketReaderWriter) error {
