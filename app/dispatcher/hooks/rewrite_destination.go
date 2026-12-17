@@ -5,7 +5,6 @@ package hooks
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync"
 
@@ -139,15 +138,28 @@ type RealIpPacketConn struct {
 
 // should be called sequentially
 func (p *RealIpPacketConn) ReadPacket() (*udp.Packet, error) {
+	for {
+		packet, ok, err := p.readPacket()
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return packet, nil
+		}
+	}
+}
+
+// readPacket returns ok=false when the packet was dropped and the caller should read the next one
+func (p *RealIpPacketConn) readPacket() (*udp.Packet, bool, error) {
 	packet, err := p.PacketReaderWriter.ReadPacket()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	originalTarget := packet.Target.Address
 	if originalTarget.Family().IsIP() {
 		if v, ok := p.m[originalTarget]; ok {
 			packet.Target.Address = v
-			return packet, nil
+			return packet, true, nil
 		}
 		if p.fakeDns.IsIPInIPPool(originalTarget) {
 			if d := p.fakeDns.GetDomainFromFakeDNS(originalTarget); d != "" {
@@ -158,10 +170,14 @@ func (p *RealIpPacketConn) ReadPacket() (*udp.Packet, error) {
 					ips, err = p.dns.LookupIPv6(p.ctx, d)
 				}
 				if err != nil {
-					return nil, err
+					log.Ctx(p.ctx).Warn().Err(err).Str("domain", d).Msg("failed to lookup ip for a domain")
+					packet.Release()
+					return nil, false, nil
 				}
 				if len(ips) == 0 {
-					return nil, fmt.Errorf("failed to find ip for a domain: %s", d)
+					log.Ctx(p.ctx).Warn().Str("domain", d).Msg("failed to find ip for a domain")
+					packet.Release()
+					return nil, false, nil
 				}
 				newTarget := net.IPAddress(ips[0])
 				log.Ctx(p.ctx).Debug().IPAddr("original target", originalTarget.IP()).
@@ -173,13 +189,15 @@ func (p *RealIpPacketConn) ReadPacket() (*udp.Packet, error) {
 					log.Ctx(p.ctx).Warn().Int("len", len(p.m)).Msg("rewrite destination cache grew beyond threshold")
 				}
 			} else {
-				return nil, fmt.Errorf("failed to find domain for a fake ip: %s", originalTarget.String())
+				log.Ctx(p.ctx).Warn().Str("fake ip", originalTarget.String()).Msg("failed to find domain for a fake ip")
+				packet.Release()
+				return nil, false, nil
 			}
 		} else {
 			p.m[originalTarget] = originalTarget
 		}
 	}
-	return packet, nil
+	return packet, true, nil
 }
 
 func (p *RealIpPacketConn) WritePacket(packet *udp.Packet) error {
