@@ -372,8 +372,8 @@ func (d *ResolveDomainDialer) Dial(ctx context.Context, dst net1.Destination) (n
 		ips := domain.GetIPs(ctx, dst.Address.Domain(), strategy, d.Dns)
 		if len(ips) > 0 {
 			dest := dst
-			conn, err := d.dialHappyEyeballs(ctx, dest, ips)
-			if err == nil {
+			conn, err1 := d.dialHappyEyeballs(ctx, dest, ips)
+			if err1 == nil {
 				return conn, nil
 			}
 			// try another ip set
@@ -387,11 +387,14 @@ func (d *ResolveDomainDialer) Dial(ctx context.Context, dst net1.Destination) (n
 					anotherIpSet, _ = d.Dns.LookupIPv4(ctx, dst.Address.Domain())
 				}
 				if len(anotherIpSet) > 0 {
-					conn, err := d.dialHappyEyeballs(ctx, dest, anotherIpSet)
-					return conn, err
+					conn, err2 := d.dialHappyEyeballs(ctx, dest, anotherIpSet)
+					if err2 == nil {
+						return conn, nil
+					}
+					return conn, errors.Join(err1, err2)
 				}
 			}
-			return nil, err
+			return nil, err1
 		}
 	}
 	return d.DialerListener.Dial(ctx, dst)
