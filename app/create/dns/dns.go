@@ -289,7 +289,11 @@ func setDefaultNICNameservers(ns setDests, info i.DefaultInterfaceInfo,
 				})
 			}
 		}
-		log.Info().Any("servers", newDests).Msg("default dns servers")
+		servers := make([]string, 0, len(newDests))
+		for _, d := range newDests {
+			servers = append(servers, d.String())
+		}
+		log.Info().Strs("servers", servers).Msg("default dns servers")
 		if len(newDests) > 0 {
 			// make ipv4 dests first
 			// since some nic might contain ipv6 dns server but acutally does not support ipv6
