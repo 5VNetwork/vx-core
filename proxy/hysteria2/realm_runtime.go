@@ -36,12 +36,21 @@ type realmServerRuntime struct {
 
 	connectSF singleflight.Group
 
-	// Peer tracking, keyed by peerAddrMapKey. A peer is first recorded in
-	// punchedPeers when its punch completes, then moves to connectedPeers when
-	// its QUIC connection authenticates, and leaves on disconnect.
+	// Peer tracking, keyed by peerAddrMapKey. When a punch completes, every
+	// candidate address of that attempt is recorded in punchedPeers (the client
+	// may open QUIC from any of them, e.g. IPv6 while our punch finished on
+	// IPv4). The first QUIC connection from any of them consumes the whole
+	// attempt and is counted in connectedPeers until it disconnects.
 	peerMu         sync.Mutex
-	punchedPeers   map[netip.AddrPort]time.Time // value: when the punch completed
-	connectedPeers map[netip.AddrPort]int       // value: live QUIC connections from that addr
+	punchedPeers   map[netip.AddrPort]*realmPunchAttempt
+	connectedPeers map[netip.AddrPort]int // value: live QUIC connections from that addr
+}
+
+// realmPunchAttempt is one completed punch, possibly spanning several peer
+// candidate addresses.
+type realmPunchAttempt struct {
+	at    time.Time
+	addrs []netip.AddrPort
 }
 
 // realmPunchedPeerTTL is how long a punched peer waits for its QUIC
@@ -78,7 +87,7 @@ func startRealmServerRuntime(ctx context.Context, cancel context.CancelFunc, add
 		puncher:      puncher,
 		config:       realmCfg,
 		family:       family,
-		punchedPeers:   make(map[netip.AddrPort]time.Time),
+		punchedPeers:   make(map[netip.AddrPort]*realmPunchAttempt),
 		connectedPeers: make(map[netip.AddrPort]int),
 	}
 	if realmCfg.PortMapping.Enabled {
@@ -268,7 +277,8 @@ func (r *realmServerRuntime) eventsLoop(ctx context.Context, sess realmSession) 
 				break
 			}
 			lastOK = time.Now()
-			log.Debug().Str("realm", r.realmID).Str("attempt", shortAttempt(ev.Nonce)).Strs("addresses", ev.Addresses).Msg("realm punch event received")
+			log.Info().Str("realm", r.realmID).Str("attempt", shortAttempt(ev.Nonce)).
+				Strs("peerAddresses", ev.Addresses).Msg("realm punch request received")
 			go r.respond(ctx, ev)
 		}
 	}
@@ -327,21 +337,29 @@ func (r *realmServerRuntime) respond(ctx context.Context, ev *realm.PunchEvent) 
 		cancel()
 		if err != nil {
 			log.Warn().Err(err).Str("realm", r.realmID).Str("attempt", attempt).Msg("realm connect-response post failed")
+		} else {
+			log.Debug().Str("realm", r.realmID).Str("attempt", attempt).
+				Strs("addresses", addrPortStrings(freshAddrs)).Msg("realm connect-response posted")
 		}
+	} else {
+		log.Warn().Str("realm", r.realmID).Str("attempt", attempt).Bool("hasSession", sess.id != "").
+			Int("addresses", len(freshAddrs)).Msg("realm connect-response skipped")
 	}
 
-	log.Debug().Str("realm", r.realmID).Str("attempt", attempt).Strs("candidates", ev.Addresses).Msg("realm punch response started")
+	log.Info().Str("realm", r.realmID).Str("attempt", attempt).Strs("localAddresses", addrPortStrings(freshAddrs)).
+		Strs("candidates", ev.Addresses).Msg("realm punch response started")
 	start := time.Now()
 	result, err := r.puncher.Respond(ctx, ev.Nonce, freshAddrs, peerAddrs, ev.PunchMetadata, realm.PunchConfig{
 		Timeout: r.config.PunchTimeout,
 		Family:  r.family,
 	})
 	if err != nil {
-		log.Warn().Err(err).Str("realm", r.realmID).Str("attempt", attempt).Msg("realm punch failed")
+		log.Warn().Err(err).Str("realm", r.realmID).Str("attempt", attempt).
+			Str("duration", formatLogDuration(time.Since(start))).Msg("realm punch failed")
 		return
 	}
-	r.notePunchedPeer(result.PeerAddr)
-	log.Debug().Str("realm", r.realmID).Str("attempt", attempt).Str("peer", result.PeerAddr.String()).
+	r.notePunchedPeer(append(peerAddrs, result.PeerAddr)...)
+	log.Info().Str("realm", r.realmID).Str("attempt", attempt).Str("peer", result.PeerAddr.String()).
 		Str("packet", punchPacketTypeString(result.Packet.Type)).
 		Str("duration", formatLogDuration(time.Since(start))).Msg("realm punch completed")
 }
@@ -420,11 +438,35 @@ func (r *realmServerRuntime) currentAddrs() []netip.AddrPort {
 	return withMappedAddr(addrs, r.mapper)
 }
 
-func (r *realmServerRuntime) notePunchedPeer(addr netip.AddrPort) {
+// notePunchedPeer records one completed punch attempt whose peer may connect
+// from any of addrs.
+func (r *realmServerRuntime) notePunchedPeer(addrs ...netip.AddrPort) {
+	attempt := &realmPunchAttempt{at: time.Now()}
+	for _, addr := range addrs {
+		key := peerAddrMapKey(addr)
+		if key.IsValid() && !slices.Contains(attempt.addrs, key) {
+			attempt.addrs = append(attempt.addrs, key)
+		}
+	}
+	if len(attempt.addrs) == 0 {
+		return
+	}
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
 	r.prunePunchedPeersLocked()
-	r.punchedPeers[peerAddrMapKey(addr)] = time.Now()
+	for _, key := range attempt.addrs {
+		r.punchedPeers[key] = attempt
+	}
+}
+
+// removePunchAttemptLocked forgets every address of attempt that still points
+// at it (a newer attempt may have taken over an address).
+func (r *realmServerRuntime) removePunchAttemptLocked(attempt *realmPunchAttempt) {
+	for _, key := range attempt.addrs {
+		if r.punchedPeers[key] == attempt {
+			delete(r.punchedPeers, key)
+		}
+	}
 }
 
 // notePeerConnected is called when a QUIC client authenticates. It counts as a
@@ -433,14 +475,24 @@ func (r *realmServerRuntime) notePeerConnected(addr net.Addr) {
 	key := peerAddrMapKeyFrom(addr)
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
-	if _, ok := r.punchedPeers[key]; ok {
-		delete(r.punchedPeers, key)
+	if attempt, ok := r.punchedPeers[key]; ok && time.Since(attempt.at) <= realmPunchedPeerTTL {
+		r.removePunchAttemptLocked(attempt)
 		r.connectedPeers[key]++
+		log.Info().Str("realm", r.realmID).Str("peer", key.String()).
+			Int("peers", len(r.connectedPeers)).Msg("realm peer connected")
 		return
 	}
 	if _, ok := r.connectedPeers[key]; ok {
 		r.connectedPeers[key]++
+		return
 	}
+	pending := make([]netip.AddrPort, 0, len(r.punchedPeers))
+	for addr := range r.punchedPeers {
+		pending = append(pending, addr)
+	}
+	log.Info().Str("realm", r.realmID).Str("addr", key.String()).
+		Strs("punchedPeers", addrPortStrings(pending)).
+		Msg("realm connection not matched to a punched peer; not counted")
 }
 
 func (r *realmServerRuntime) notePeerDisconnected(addr net.Addr) {
@@ -468,8 +520,8 @@ func (r *realmServerRuntime) connectedPeerCount() int {
 }
 
 func (r *realmServerRuntime) prunePunchedPeersLocked() {
-	for addr, at := range r.punchedPeers {
-		if time.Since(at) > realmPunchedPeerTTL {
+	for addr, attempt := range r.punchedPeers {
+		if time.Since(attempt.at) > realmPunchedPeerTTL {
 			delete(r.punchedPeers, addr)
 		}
 	}

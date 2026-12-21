@@ -356,6 +356,9 @@ func (in *Inbound) startRealmServer(ctx context.Context, addr *realm.Addr, port 
 		_ = baseConn.Close()
 		return fmt.Errorf("failed to create punch packet conn: %w", err)
 	}
+	log.Info().Str("realm", addr.RealmID).Str("local", punchConn.LocalAddr().String()).
+		Str("network", network).Bool("salamander", len(salamanderPSK) > 0).
+		Msg("realm server punch packet conn created")
 	var pc net.PacketConn = punchConn
 	if len(salamanderPSK) > 0 {
 		pc, err = obfs.WrapPacketConnSalamander(pc, salamanderPSK)

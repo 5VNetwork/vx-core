@@ -400,8 +400,8 @@ func (d *HysClient) addNewRealmClient(id int32, config *client.Config, addr *rea
 	if err != nil {
 		return nil, err
 	}
-	log.Ctx(ctx).Debug().Str("realm", addr.RealmID).Str("local", baseConn.LocalAddr().String()).
-		Msg("realm client UDP socket opened")
+	log.Ctx(ctx).Debug().Int32("id", id).Str("realm", addr.RealmID).Str("local", baseConn.LocalAddr().String()).
+		Str("network", network).Msg("realm client packet conn created")
 	success := false
 	defer func() {
 		if !success {
@@ -434,17 +434,19 @@ func (d *HysClient) addNewRealmClient(id int32, config *client.Config, addr *rea
 	if err != nil {
 		return nil, err
 	}
-	log.Ctx(ctx).Debug().Str("realm", addr.RealmID).Str("attempt", attempt).
-		Strs("addresses", addrPortStrings(localAddrs)).Msg("realm client connect request started")
+	log.Ctx(ctx).Debug().Int32("id", id).Str("realm", addr.RealmID).Str("attempt", attempt).
+		Strs("addresses", addrPortStrings(localAddrs)).Msg("realm client punch request sent")
 	connectStart := time.Now()
 	connectResp, err := rClient.Connect(ctx, addr.RealmID, realm.ConnectRequest{
 		Addresses:     addrPortStrings(localAddrs),
 		PunchMetadata: meta,
 	})
 	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Int32("id", id).Str("realm", addr.RealmID).Str("attempt", attempt).
+			Str("duration", formatLogDuration(time.Since(connectStart))).Msg("realm client punch request failed")
 		return nil, err
 	}
-	log.Ctx(ctx).Debug().Str("realm", addr.RealmID).Str("attempt", attempt).
+	log.Ctx(ctx).Debug().Int32("id", id).Str("realm", addr.RealmID).Str("attempt", attempt).
 		Strs("serverAddresses", connectResp.Addresses).
 		Str("duration", formatLogDuration(time.Since(connectStart))).Msg("realm client connect response received")
 	peerAddrs, err := parseRealmAddrPorts(connectResp.Addresses)
@@ -459,9 +461,11 @@ func (d *HysClient) addNewRealmClient(id int32, config *client.Config, addr *rea
 		Family:  family,
 	})
 	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Int32("id", id).Str("realm", addr.RealmID).Str("attempt", attempt).
+			Str("duration", formatLogDuration(time.Since(punchStart))).Msg("realm client punch failed")
 		return nil, err
 	}
-	log.Ctx(ctx).Debug().Str("realm", addr.RealmID).Str("attempt", attempt).Str("peer", result.PeerAddr.String()).
+	log.Ctx(ctx).Info().Int32("id", id).Str("realm", addr.RealmID).Str("attempt", attempt).Str("peer", result.PeerAddr.String()).
 		Str("packet", punchPacketTypeString(result.Packet.Type)).
 		Str("duration", formatLogDuration(time.Since(punchStart))).Msg("realm client punch completed")
 	log.Ctx(ctx).Debug().Str("realm", addr.RealmID).Str("peer", result.PeerAddr.String()).

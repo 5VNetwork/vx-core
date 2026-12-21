@@ -11,7 +11,7 @@ import (
 
 func newPeerTrackingRuntime() *realmServerRuntime {
 	return &realmServerRuntime{
-		punchedPeers:   make(map[netip.AddrPort]time.Time),
+		punchedPeers:   make(map[netip.AddrPort]*realmPunchAttempt),
 		connectedPeers: make(map[netip.AddrPort]int),
 	}
 }
@@ -19,6 +19,19 @@ func newPeerTrackingRuntime() *realmServerRuntime {
 func udpAddr(t *testing.T, s string) *net.UDPAddr {
 	t.Helper()
 	return net.UDPAddrFromAddrPort(netip.MustParseAddrPort(s))
+}
+
+// agePunch makes the punch attempt recorded for addr older than the TTL.
+func agePunch(r *realmServerRuntime, addr netip.AddrPort) {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	r.punchedPeers[peerAddrMapKey(addr)].at = time.Now().Add(-realmPunchedPeerTTL - time.Second)
+}
+
+func pendingPunches(r *realmServerRuntime) int {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	return len(r.punchedPeers)
 }
 
 func assertPeers(t *testing.T, r *realmServerRuntime, want int) {
@@ -135,15 +148,10 @@ func TestRealmPeers_StalePunchExpires(t *testing.T) {
 	addr := udpAddr(t, "203.0.113.5:40000")
 
 	r.notePunchedPeer(addr.AddrPort())
-	r.peerMu.Lock()
-	r.punchedPeers[peerAddrMapKey(addr.AddrPort())] = time.Now().Add(-realmPunchedPeerTTL - time.Second)
-	r.peerMu.Unlock()
+	agePunch(r, addr.AddrPort())
 
 	assertPeers(t, r, 0) // prunes the stale punch
-	r.peerMu.Lock()
-	pending := len(r.punchedPeers)
-	r.peerMu.Unlock()
-	if pending != 0 {
+	if pending := pendingPunches(r); pending != 0 {
 		t.Fatalf("stale punched peer not pruned: %d pending", pending)
 	}
 
@@ -157,9 +165,7 @@ func TestRealmPeers_FreshPunchSurvivesPrune(t *testing.T) {
 	fresh := udpAddr(t, "203.0.113.6:40001")
 
 	r.notePunchedPeer(stale.AddrPort())
-	r.peerMu.Lock()
-	r.punchedPeers[peerAddrMapKey(stale.AddrPort())] = time.Now().Add(-realmPunchedPeerTTL - time.Second)
-	r.peerMu.Unlock()
+	agePunch(r, stale.AddrPort())
 
 	// Recording a new punch prunes the stale one but keeps itself.
 	r.notePunchedPeer(fresh.AddrPort())
@@ -260,5 +266,56 @@ func TestInbound_NoRealmRuntime(t *testing.T) {
 	in.Disconnect(addr, "u1", nil)
 	if active, _, _, peers := in.RealmStatus(); active || peers != 0 {
 		t.Fatalf("RealmStatus() = active %v peers %d, want inactive and 0", active, peers)
+	}
+}
+
+// The punch completes on IPv4 but the client's QUIC arrives from its IPv6
+// candidate (seen on a dual-stack [::] socket): still one peer.
+func TestRealmPeers_DualStackConnectFromOtherCandidate(t *testing.T) {
+	r := newPeerTrackingRuntime()
+	v4 := netip.MustParseAddrPort("106.119.27.188:31569")
+	v6 := netip.MustParseAddrPort("[240e:440:14:363e:8510:cbd0:5808:cb6a]:50567")
+
+	r.notePunchedPeer(v4, v6, v4) // candidates + result.PeerAddr
+	r.notePeerConnected(net.UDPAddrFromAddrPort(v6))
+	assertPeers(t, r, 1)
+
+	// The attempt is consumed: its IPv4 candidate is no longer pending, so a
+	// later connection from it is not double counted.
+	if n := pendingPunches(r); n != 0 {
+		t.Fatalf("attempt not consumed: %d pending", n)
+	}
+	r.notePeerConnected(net.UDPAddrFromAddrPort(v4))
+	assertPeers(t, r, 1)
+
+	r.notePeerDisconnected(net.UDPAddrFromAddrPort(v6))
+	assertPeers(t, r, 0)
+}
+
+// A newer attempt that reuses an address keeps it when an older attempt
+// sharing that address is consumed.
+func TestRealmPeers_OverlappingAttempts(t *testing.T) {
+	r := newPeerTrackingRuntime()
+	a := netip.MustParseAddrPort("203.0.113.5:40000")
+	shared := netip.MustParseAddrPort("[2001:db8::1]:40000")
+	b := netip.MustParseAddrPort("203.0.113.6:40001")
+
+	r.notePunchedPeer(a, shared)
+	r.notePunchedPeer(b, shared) // takes over "shared"
+	r.notePeerConnected(net.UDPAddrFromAddrPort(a))
+	assertPeers(t, r, 1)
+	r.notePeerConnected(net.UDPAddrFromAddrPort(shared))
+	assertPeers(t, r, 2)
+	if n := pendingPunches(r); n != 0 {
+		t.Fatalf("attempts not consumed: %d pending", n)
+	}
+}
+
+func TestRealmPeers_EmptyPunchIgnored(t *testing.T) {
+	r := newPeerTrackingRuntime()
+	r.notePunchedPeer()
+	r.notePunchedPeer(netip.AddrPort{})
+	if n := pendingPunches(r); n != 0 {
+		t.Fatalf("empty punch recorded: %d pending", n)
 	}
 }
