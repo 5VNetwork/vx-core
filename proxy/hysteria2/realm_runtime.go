@@ -36,9 +36,17 @@ type realmServerRuntime struct {
 
 	connectSF singleflight.Group
 
-	peerMu       sync.Mutex
-	punchedPeers map[netip.AddrPort]struct{}
+	// Peer tracking, keyed by peerAddrMapKey. A peer is first recorded in
+	// punchedPeers when its punch completes, then moves to connectedPeers when
+	// its QUIC connection authenticates, and leaves on disconnect.
+	peerMu         sync.Mutex
+	punchedPeers   map[netip.AddrPort]time.Time // value: when the punch completed
+	connectedPeers map[netip.AddrPort]int       // value: live QUIC connections from that addr
 }
+
+// realmPunchedPeerTTL is how long a punched peer waits for its QUIC
+// connection before it is forgotten.
+const realmPunchedPeerTTL = 30 * time.Second
 
 type realmSession struct {
 	id  string
@@ -70,7 +78,8 @@ func startRealmServerRuntime(ctx context.Context, cancel context.CancelFunc, add
 		puncher:      puncher,
 		config:       realmCfg,
 		family:       family,
-		punchedPeers: make(map[netip.AddrPort]struct{}),
+		punchedPeers:   make(map[netip.AddrPort]time.Time),
+		connectedPeers: make(map[netip.AddrPort]int),
 	}
 	if realmCfg.PortMapping.Enabled {
 		localPort := 0
@@ -413,27 +422,57 @@ func (r *realmServerRuntime) currentAddrs() []netip.AddrPort {
 
 func (r *realmServerRuntime) notePunchedPeer(addr netip.AddrPort) {
 	r.peerMu.Lock()
-	r.punchedPeers[peerAddrMapKey(addr)] = struct{}{}
-	r.peerMu.Unlock()
+	defer r.peerMu.Unlock()
+	r.prunePunchedPeersLocked()
+	r.punchedPeers[peerAddrMapKey(addr)] = time.Now()
 }
 
-// activePunchedPeers returns QUIC peers that completed a realm STUN punch.
-// Both active and punchedPeers use peerAddrMapKey, so keys compare directly.
-func (r *realmServerRuntime) activePunchedPeers(active map[netip.AddrPort]*srcAddrInfo) int {
+// notePeerConnected is called when a QUIC client authenticates. It counts as a
+// realm peer if it is already connected-tracked or recently completed a punch.
+func (r *realmServerRuntime) notePeerConnected(addr net.Addr) {
+	key := peerAddrMapKeyFrom(addr)
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
-	n := 0
-	for addr := range active {
-		if _, ok := r.punchedPeers[addr]; ok {
-			n++
-		}
+	if _, ok := r.punchedPeers[key]; ok {
+		delete(r.punchedPeers, key)
+		r.connectedPeers[key]++
+		return
 	}
-	for addr := range r.punchedPeers {
-		if _, ok := active[addr]; !ok {
+	if _, ok := r.connectedPeers[key]; ok {
+		r.connectedPeers[key]++
+	}
+}
+
+func (r *realmServerRuntime) notePeerDisconnected(addr net.Addr) {
+	key := peerAddrMapKeyFrom(addr)
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	n, ok := r.connectedPeers[key]
+	if !ok {
+		return
+	}
+	if n <= 1 {
+		delete(r.connectedPeers, key)
+	} else {
+		r.connectedPeers[key] = n - 1
+	}
+}
+
+// connectedPeerCount returns the number of peer addresses that reached this
+// server through a realm punch and currently hold a QUIC connection.
+func (r *realmServerRuntime) connectedPeerCount() int {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	r.prunePunchedPeersLocked()
+	return len(r.connectedPeers)
+}
+
+func (r *realmServerRuntime) prunePunchedPeersLocked() {
+	for addr, at := range r.punchedPeers {
+		if time.Since(at) > realmPunchedPeerTTL {
 			delete(r.punchedPeers, addr)
 		}
 	}
-	return n
 }
 
 type ipResolverAdapter struct {

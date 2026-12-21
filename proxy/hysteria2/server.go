@@ -260,6 +260,9 @@ func (in *Inbound) Connect(addr net.Addr, secret string, tx uint64) {
 		}
 		in.cLock.Unlock()
 	}
+	if in.realmRuntime != nil {
+		in.realmRuntime.notePeerConnected(addr)
+	}
 }
 
 func (in *Inbound) Disconnect(addr net.Addr, id string, err error) {
@@ -267,6 +270,9 @@ func (in *Inbound) Disconnect(addr net.Addr, id string, err error) {
 		in.cLock.Lock()
 		delete(in.srcAddrMap, peerAddrMapKeyFrom(addr))
 		in.cLock.Unlock()
+	}
+	if in.realmRuntime != nil {
+		in.realmRuntime.notePeerDisconnected(addr)
 	}
 
 	log.Debug().Err(err).Any("src_addr", addr).Str("user_id", id).Msgf("hysteria2 disconnect")
@@ -440,9 +446,6 @@ func (in *Inbound) RealmStatus() (active bool, realmID string, publicAddrs []str
 	}
 	sess := in.realmRuntime.currentSession()
 	raw := in.realmRuntime.currentAddrs()
-	in.cLock.RLock()
-	log.Debug().Int("peers", len(in.srcAddrMap)).Msg("src addr map length")
-	peers = in.realmRuntime.activePunchedPeers(in.srcAddrMap)
-	in.cLock.RUnlock()
+	peers = in.realmRuntime.connectedPeerCount()
 	return sess.id != "", in.realmRuntime.realmID, addrPortStrings(raw), peers
 }
